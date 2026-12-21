@@ -67,3 +67,34 @@ npm run dev -- --host 127.0.0.1 --port 4180
 # 다른 터미널에서 실행합니다. Playwright가 패키지로 설치되어 있으면 PLAYWRIGHT_MODULE은 생략합니다.
 PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node scripts/ux-browser-check.mjs
 ```
+
+## 2026-12-21 기능·UI/UX 점검 및 수정 내역
+
+`@kkinilog/core`, `@kkinilog/toss`, `@kkinilog/mobile` 전반의 단위 테스트·빌드 및 Orca 브라우저(390×844 / 320×568 / 1440×900) 실측 점검에서 확인된 기능 버그와 UI/UX 결함을 수정하고 기록합니다.
+
+### 핵심 기능 수정 (`packages/core`, `apps/toss`, `apps/mobile`)
+
+- **토스/일반 계정 삭제 재인증 및 선삭제 방지** (`packages/core/src/store/appStore.js`, `apps/toss/src/adapters/tossPlatform.js`): `tossPlatform.js`에서 `{ customToken }`만 반환하던 `auth.reauthenticate` 등록을 제거해 `_reauthenticate()`가 `signInWithCustomToken()` 경로를 타도록 수정했습니다. `_reauthenticate()` 자체에도 반환된 `customToken`으로 재로그인하는 방어를 추가했고, `deleteAccount()`에서 토스 계정의 사전 재인증 우회를 제거해 최근 로그인 기준(`RECENT_LOGIN_MS`) 초과 시 클라우드 삭제 전에 재인증합니다. 재인증 취소(`TOSS_AUTH_CANCELLED` 포함) 시 데이터를 삭제하지 않고 종료합니다.
+- **백업 JSON 복원 시 삭제 이력(tombstone) 충돌 해결** (`packages/core/src/store/appStore.js`): `mergeById()`를 Last-Write-Wins(`deleted[id] >= updatedAt`) 비교로 바꾸고 `deleteMeal`/`removeFavorite` 삭제 시각을 `Math.max(Date.now(), (target?.updatedAt ?? 0) + 1)`로 기록합니다. `importBackup()`은 복구 대상의 로컬 `deleted` 항목을 제거하고 기존 tombstone보다 큰 `updatedAt`을 부여해 이후 `syncCloud()`에서 클라우드의 오래된 삭제 기록에 밀리지 않게 했습니다.
+- **Apple 로그인 계정 충돌 복구 수정** (`packages/core/src/store/appStore.js`): `signInWithApple` 및 `handleRedirectResult`의 `auth/credential-already-in-use` 분기에서 `err.credential` 대신 `OAuthProvider.credentialFromError(err)`를 사용하도록 수정했습니다.
+- **토스 저장소·사진 동기화·생명주기** (`apps/toss/src/adapters/tossPlatform.js`, `apps/toss/src/App.jsx`, `apps/toss/src/components/MealFormView.jsx`): 웹 폴백 저장소에서 `localStorage.setItem` 예외를 삼키지 않아 용량 초과 시 롤백이 동작하도록 했고, 네이티브 `Storage` 오류는 콘솔에 남깁니다. `hydrateTossKey()`로 로그인 시 `kkinilog-photos-synced-${uid}`를 복원해 매 실행마다 사진을 재업로드하지 않도록 했습니다. 60초 주기 `refreshToday()`와 오버레이 활성 시 `graniteEvent.addEventListener('backEvent', ...)` 닫기를 연동했습니다. 사진 첨부에는 `optimizePhoto()`·저장 실패 토스트·5장 초과 안내·카메라 전용 `capture` 입력·전체화면 사진 뷰어(중첩 `Escape` 닫기 포함)를 추가했고, 로그인 서버 미설정 오류 문구에서 `VITE_TOSS_AUTH_ENDPOINT` 노출을 제거했습니다.
+- **Mobile 설정·닫기·스와이프 가드** (`apps/mobile/capacitor.config.json`, `apps/mobile/src/components/shared/WeekPicker.jsx`, `apps/mobile/src/components/home/HomeTab.jsx`, `apps/mobile/src/components/flow/FlowTab.jsx`): `ios.scheme`을 `"kkinilog"`로, `contentInset`을 `"never"`로 변경했습니다. `WeekPicker`에 `useHistoryBack`과 `Escape` 닫기를 추가했고, 홈·요약 좌우 스와이프에 좌측 24px 엣지 가드를 넣었습니다.
+
+### UI/UX 수정
+
+- **Apps in Toss (`apps/toss`)**: `.toss-overlay` `z-index`를 `100`으로 높이고 오버레이 활성 중 `HomeView`의 `FixedBottomCTA`를 숨겨 검색·수정 화면 위 노출 및 클릭을 막았습니다. `SearchView`·`MealFormView`에 고정 `.toss-overlay-header`·`role="dialog"`·`Escape` 닫기를 추가했습니다. `SearchView` 주의 태그 배지와 `SummaryView` `ProgressBar` 색상을 주의/긍정 그룹과 일치시켰고, `Badge`를 `size="small"`(12px)·고대비 색상으로 교체했습니다. `.toss-muted`(`#4e5968`), `.toss-chip`(최소 44×44px, 14px), `.toss-select`(16px, 44px), 주요 TDS 버튼 `minHeight: 44`를 적용했습니다. 빈 홈 화면의 중복 인사이트 제거, 검색 빈 상태/0건 안내 보강, 약관 시트 `"확인"` → `"닫기"`, 태그 편집 버튼 `aria-pressed` 추가, 사진 뷰어 버튼 고대비(`rgba(255, 255, 255, 0.2)` / `#ffffff`)를 반영했습니다.
+- **Mobile / PWA (`apps/mobile`)**: `button { border: 0; }`를 `border-width: 0;`로 고쳐 미선택 태그 칩의 `1px solid` 테두리를 복구했습니다. `MealEditor`의 `autoFocusTitle`을 제거해 열릴 때 `scrollTop === 0`을 유지하고, 사진 슬라이드 화살표에 어두운 반투명 배경(`bg-ink/65`)을 적용했습니다. `body`에 `word-break: keep-all; overflow-wrap: break-word;`를 추가하고, `soft`(`#5f6e59`), `muted`(`#4b5946`), `coral.dark`(`#bd3626`), 주요 버튼 `bg-primary-dark`/`bg-coral-dark`, `ConditionBar` `"수정"`(`opacity-60` 제거)으로 WCAG AA 대비를 맞췄습니다. `11px` 이하 텍스트·`800` 및 비표준 굵기(`650`, `750`)·텍스트 글리프(`‹`, `›`, `×`)를 `text-caption`(12px 이상)·`font-semibold`/`font-bold`·인라인 SVG로 교체하고 상호작용 컨트롤을 44×44px 이상으로 키웠습니다. `ConditionSheet` 메모 입력란을 `text-body`(16px)로 변경해 iOS 자동 확대를 방지했고, 빈 홈 중복 인사이트 숨김과 설정 즐겨찾기 안내(`"수정 화면에서 ★를 눌러 저장해요"`)를 수정했습니다.
+
+### 검증 결과
+
+- `npm test`: 통과 (`scripts/ux-regression.mjs` 34건, `scripts/toss-functions.test.mjs` 4건). 신규 회귀 테스트 3건 추가: 토스 계정 삭제 선 재인증 및 취소 시 삭제 중단, 백업 복원 후 오래된 클라우드 tombstone 병합 유지, Apple 로그인 `OAuthProvider.credentialFromError` 복구.
+- `npm run build:all`: `@kkinilog/mobile`, `@kkinilog/toss` 빌드 성공 (사진 뷰어 대비 수정 후 `npm run build:toss` 재빌드 확인).
+- Orca 브라우저 실측 (`390×844` / `320×568`):
+  - Mobile: 홈·설정에서 `smallText`, `badWeight`, `glyphIcons`, `lowContrast`, `smallTargets`, `noKeepAll`, `overflow` 0건. 미선택 칩 테두리 `1px solid rgb(233, 227, 204)`, `MealEditor` 초기 `scrollTop: 0`, `WeekPicker` `Escape` 닫기, 320px 사진 메뉴(`box.bottom 257 <= menu.bottom 281`, overflow 없음), `ConditionSheet` 메모 `16px`, 빈 홈 중복 인사이트 숨김 확인.
+  - Toss: 홈·요약에서 `smallText`, `smallTargets`, `overflow` 0건(320px 포함). `SearchView` 활성 시 `HomeView` CTA 제거 및 `hitInsideOverlay: true`, `MealFormView` 스크롤 시 헤더 `top: 0` 고정, `PhotoViewer` 열기·중첩 `Escape` 닫기 및 `닫기` 버튼 고대비(`rgba(255, 255, 255, 0.2)` / `rgb(255, 255, 255)`), `SummaryView` 주의 태그 `ProgressBar` 빨간색(`rgb(228, 41, 57)`), 로그인 미설정 토스트 안내 문구, 약관 시트 `"닫기"` 버튼, 빈 홈 중복 인사이트 숨김 확인.
+
+### 남은 참고 항목
+
+- Mobile `MealEditor`의 `#editor-title` `<input>` 자체 높이는 `24px`(외부 패딩 카드가 터치 영역 역할)로 측정됩니다.
+- Toss 앱을 토스 앱 WebView 밖(일반 브라우저)에서 실행할 때 TDS 내부 `SafeAreaInsets` 초기화로 `TypeError: Cannot read properties of undefined (reading 'safeAreaInsets')` 콘솔 오류가 출력됩니다.
+- 실제 토스 샌드박스 로그인/mTLS(`tossAuth`), Firebase Storage 업로드, iOS Capacitor 실기기 검증은 수동 확인이 필요합니다.
