@@ -1,0 +1,107 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    min-height: 100%;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    scrollbar-gutter: stable;
+  }
+
+  @media (min-width: 465px) {
+    html {
+      background-color: theme('colors.surface.ui');
+    }
+  }
+
+  body {
+    margin: 0;
+    width: 100%;
+    min-height: 100dvh;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+    font-family:
+      'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo',
+      'Noto Sans KR', 'Segoe UI', sans-serif;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  button, input, textarea {
+    font: inherit;
+  }
+
+  button {
+    border-width: 0;
+    touch-action: manipulation;
+  }
+
+  button:focus-visible, input:focus-visible, textarea:focus-visible, [role="spinbutton"]:focus-visible {
+    outline: 2px solid #0d8050;
+    outline-offset: 2px;
+  }
+
+  h1, h2, h3, p {
+    margin: 0;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+}
+
+@layer components {
+  .app-shell {
+    --app-width: 464px;
+    width: 100%;
+    max-width: var(--app-width);
+    margin-inline: auto;
+  }
+
+  .app-shell .fixed {
+    max-width: var(--app-width);
+    margin-inline: auto;
+  }
+}
+
+@layer utilities {
+  .safe-top { padding-top: max(1.5rem, env(safe-area-inset-top)); }
+  .safe-bottom { padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
+  .pb-nav { padding-bottom: max(96px, calc(72px + env(safe-area-inset-bottom))); }
+  .pb-nav-safe { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+  .h-nav { height: max(72px, calc(56px + env(safe-area-inset-bottom))); }
+}
+
+/* Bar progress fill animation */
+.bar-fill {
+  transition: width 0.4s ease;
+}
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 88px;
+  left: 50%;
+  transform: translateX(-50%) translateY(8px);
+  z-index: 9999;
+  padding: 10px 20px;
+  border-radius: 100px;
+  background: rgba(25, 31, 40, 0.88);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  max-width: min(calc(100vw - 32px), calc(var(--app-width) - 32px));
+  width: max-content;
+  white-space: normal;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.2s, transform 0.2s;
+  pointer-events: none;
+}
+
+.toast.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}

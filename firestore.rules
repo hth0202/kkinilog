@@ -1,16 +1,47 @@
 rules_version = '2';
 
-// Firebase 콘솔 > Firestore > 규칙에 붙여넣어 배포한다.
-// 각 사용자는 자기 uid 문서와 그 아래 사진만 읽고 쓸 수 있다.
+// Firebase 콘솔 > Firestore > 규칙에 붙여넣어 배포하거나 `firebase deploy --only firestore:rules`로 배포한다.
+// 각 사용자는 자기 uid 문서와 하위 월별 기록·사진만 읽고 쓸 수 있다.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid && (
+        // v2 메타 문서 (월별 분할 구조)
+        (
+          request.resource.data.keys().hasOnly(['schemaVersion', 'meta', 'months', 'updatedAt'])
+          && request.resource.data.schemaVersion == 2
+          && request.resource.data.meta is string
+          && request.resource.data.meta.size() < 200000
+          && request.resource.data.months is list
+          && request.resource.data.months.size() <= 300
+        )
+        ||
+        // legacy v1 단일 문서 (마이그레이션 전 호환)
+        (
+          request.resource.data.keys().hasOnly(['state', 'updatedAt'])
+          && request.resource.data.state is string
+          && request.resource.data.state.size() < 950000
+        )
+      );
 
-      // 사진 백업: 문서 하나에 사진 한 장(이진 데이터), 1MB 미만, WebP·JPEG만
+      // v2 월별 기록 문서: users/{uid}/months/YYYY-MM
+      match /months/{monthId} {
+        allow read, delete: if request.auth != null && request.auth.uid == uid;
+        allow create, update: if request.auth != null && request.auth.uid == uid
+          && monthId.matches('^\\d{4}-\\d{2}$')
+          && request.resource.data.keys().hasOnly(['month', 'payload', 'updatedAt'])
+          && request.resource.data.month == monthId
+          && request.resource.data.payload is string
+          && request.resource.data.payload.size() < 950000;
+      }
+
+      // legacy 사진 백업(Storage 이관 전 호환): 문서 하나에 사진 한 장, 1MB 미만, WebP·JPEG만
       match /photos/{photoId} {
         allow read, delete: if request.auth != null && request.auth.uid == uid;
         allow create, update: if request.auth != null && request.auth.uid == uid
+          && photoId.size() <= 128
+          && request.resource.data.keys().hasOnly(['data', 'type', 'createdAt'])
           && request.resource.data.data is bytes
           && request.resource.data.data.size() < 1000000
           && request.resource.data.type in ['image/webp', 'image/jpeg'];

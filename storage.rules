@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// Firebase 콘솔 > Storage > 규칙에 붙여넣거나 `firebase deploy --only storage`로 배포한다.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{uid}/photos/{photoId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && photoId.size() <= 128
+        && request.resource.size < 1000000
+        && request.resource.contentType in ['image/webp', 'image/jpeg'];
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
