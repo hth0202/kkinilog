@@ -1,4 +1,4 @@
-// Run: node scripts/ux-regression.mjs. Firebase is mocked; no account or cloud writes.
+// Run: npm test (or node scripts/ux-regression.mjs). Firebase is mocked; no account or cloud writes.
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
@@ -8,31 +8,62 @@ console.error = (message, err) => reportError(`${message}${err ? ` ${err.message
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const result = await build({
-  stdin: { contents: `export { useAppStore } from './src/store/appStore.js';
-    export * from './src/utils/meal.js'; export * from './src/utils/insights.js';
-    export * from './src/constants.js';`, resolveDir: root },
+  stdin: {
+    contents: `export * from './packages/core/src/index.js';
+      export { uploadPendingPhotos, fetchCloudPhoto } from './packages/core/src/sync/photoCloud.js';
+      export { Bytes } from 'firebase/firestore';`,
+    resolveDir: root,
+  },
   bundle: true, platform: 'node', format: 'esm', write: false,
   plugins: [{ name: 'offline-firebase', setup(build) {
     build.onResolve({ filter: /^(firebase\/|.*\/firebase$)/ }, ({ path }) => ({ path, namespace: 'mock' }));
     build.onLoad({ filter: /.*/, namespace: 'mock' }, ({ path }) => ({ contents:
       path === 'firebase/firestore'
-        ? `export const doc = (...args) => args; export const serverTimestamp = () => null;
+        ? `export const doc = (...args) => args;
+           export const collection = (...args) => args;
+           export const serverTimestamp = () => null;
            export const runTransaction = (...args) => globalThis.cloudTransaction(...args);
-           export const getDoc = async () => ({ exists: () => false });
-           export const setDoc = async () => {}; export const deleteDoc = async () => {};
-           export const Bytes = { fromUint8Array: x => x };`
-        : path === 'firebase/auth'
-          ? `export class GoogleAuthProvider { static credentialFromError() { return null; } }
-             export const getRedirectResult = async () => null;
-             export const linkWithPopup = async () => {}; export const linkWithRedirect = async () => {};
-             export const signInWithCredential = async () => {}; export const signInWithPopup = async () => {};
-             export const signInWithRedirect = async () => {}; export const signOut = async () => {};`
-          : `export const db = {}; export const auth = {}; export const googleProvider = {};`,
+           export const getDoc = async (...args) => globalThis.mockGetDoc ? globalThis.mockGetDoc(...args) : ({ exists: () => false, data: () => ({}) });
+           export const setDoc = async (...args) => globalThis.mockSetDoc?.(...args);
+           export const deleteDoc = async (...args) => globalThis.mockDeleteDoc?.(...args);
+           export const getDocs = async (...args) => globalThis.mockGetDocs ? globalThis.mockGetDocs(...args) : ({ docs: [] });
+           export const writeBatch = () => globalThis.mockWriteBatch ? globalThis.mockWriteBatch() : ({ set() {}, delete() {}, commit: async () => {} });
+           export class Bytes { constructor(x) { this._bytes = x; } static fromUint8Array(x) { return new Bytes(x); } toUint8Array() { return this._bytes; } }`
+        : path === 'firebase/storage'
+          ? `export const ref = (...args) => args;
+             export const uploadBytes = async (...args) => globalThis.mockStorageUpload?.(...args);
+             export const getBytes = async (...args) => { if (globalThis.mockStorageGetBytes) return globalThis.mockStorageGetBytes(...args); const e = new Error('not found'); e.code = 'storage/object-not-found'; throw e; };
+             export const getMetadata = async (...args) => globalThis.mockStorageGetMeta ? globalThis.mockStorageGetMeta(...args) : ({ contentType: 'image/webp' });
+             export const deleteObject = async (...args) => globalThis.mockStorageDelete?.(...args);
+             export const listAll = async (...args) => globalThis.mockStorageListAll ? globalThis.mockStorageListAll(...args) : ({ items: [] });`
+          : path === 'firebase/auth'
+            ? `export class GoogleAuthProvider { static credentialFromError() { return null; } }
+               export class OAuthProvider { constructor() {} addScope() {} setCustomParameters() {} static credentialFromError(err) { return globalThis.mockAppleCredentialFromError?.(err) ?? null; } }
+               export const getRedirectResult = async () => null;
+               export const linkWithPopup = async (...args) => { if (globalThis.mockLinkWithPopup) return globalThis.mockLinkWithPopup(...args); };
+               export const linkWithRedirect = async () => {};
+               export const reauthenticateWithPopup = async (...args) => globalThis.mockReauth?.(...args);
+               export const signInWithCredential = async (...args) => globalThis.mockSignInWithCredential?.(...args);
+               export const signInWithCustomToken = async (...args) => globalThis.mockCustomTokenSignIn ? globalThis.mockCustomTokenSignIn(...args) : ({ user: { uid: 'toss_1', isAnonymous: false } });
+               export const signInWithPopup = async (...args) => { if (globalThis.mockSignInWithPopup) return globalThis.mockSignInWithPopup(...args); };
+               export const signInWithRedirect = async () => {};
+               export const signOut = async () => {};
+               export const deleteUser = async (...args) => globalThis.mockDeleteUser?.(...args);`
+            : `export const db = {};
+               export const storage = {};
+               export const auth = { get currentUser() { return globalThis.mockAuthUser ?? null; } };
+               export const googleProvider = {};
+               export const appleProvider = {};`,
     }));
   } }],
 });
-const { useAppStore, STORAGE_KEY, tagsForSlot, applyTagToggle, migrateSpeed, todayInsight, flowInsight, getWeekHighlights } =
-  await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
+const {
+  useAppStore, normalizeState, configurePlatform, STORAGE_KEY,
+  splitStateForV2, assembleStateFromV2, resetCloudSyncCache, resetPhotoCloudCache,
+  tagsForSlot, applyTagToggle, migrateSpeed, todayInsight, flowInsight, getWeekHighlights, josa,
+  fetchCloudPhoto, Bytes,
+} = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
+
 const stored = new Map();
 let failStorage = false;
 globalThis.localStorage = {
@@ -41,13 +72,41 @@ globalThis.localStorage = {
   removeItem: key => stored.delete(key),
 };
 const get = useAppStore.getState;
-const meal = (id = 'meal', extra = {}) => ({ id, date: '2026-09-27', slot: '점심', title: '밥', tags: [],
-  photos: [], fullness: '적당함', carbs: '보통', speed: '모르겠음', memo: '', createdAt: 1, ...extra });
+const meal = (id = 'meal', extra = {}) => ({
+  id, date: '2026-09-27', slot: '점심', title: '밥', tags: [],
+  photos: [], fullness: '적당함', carbs: '보통', speed: '모르겠음', memo: '', createdAt: 1, ...extra,
+});
+function resetMocks() {
+  globalThis.mockGetDoc = null;
+  globalThis.mockSetDoc = null;
+  globalThis.mockDeleteDoc = null;
+  globalThis.mockGetDocs = null;
+  globalThis.mockWriteBatch = null;
+  globalThis.mockStorageUpload = null;
+  globalThis.mockStorageGetBytes = null;
+  globalThis.mockStorageGetMeta = null;
+  globalThis.mockStorageDelete = null;
+  globalThis.mockStorageListAll = null;
+  globalThis.mockCustomTokenSignIn = null;
+  globalThis.mockReauth = null;
+  globalThis.mockDeleteUser = null;
+  globalThis.mockAuthUser = null;
+  globalThis.mockAppleCredentialFromError = null;
+  globalThis.mockSignInWithCredential = null;
+  globalThis.mockLinkWithPopup = null;
+  globalThis.mockSignInWithPopup = null;
+  globalThis.cloudTransaction = async () => get().appState;
+  resetCloudSyncCache();
+  resetPhotoCloudCache();
+}
 function reset(extra = {}) {
   failStorage = false;
-  stored.set(STORAGE_KEY, JSON.stringify({ meals: [meal()], favorites: [{ id: 'favorite', fromMealId: 'meal' }],
-    trackedTags: [], dailyNotes: {}, conditionPromptHour: 0, ...extra }));
-  useAppStore.setState({ currentUser: null, conditionSheet: null });
+  resetMocks();
+  stored.set(STORAGE_KEY, JSON.stringify({
+    meals: [meal()], favorites: [{ id: 'favorite', fromMealId: 'meal', title: '밥', slot: '점심', lastUsedAt: 1 }],
+    trackedTags: [], dailyNotes: {}, conditionPromptHour: 0, ...extra,
+  }));
+  useAppStore.setState({ currentUser: null, conditionSheet: null, syncStatus: 'idle' });
   get().initState();
 }
 let failures = 0;
@@ -55,6 +114,8 @@ async function check(name, run) {
   try { await run(); console.log(`PASS ${name}`); }
   catch (err) { failures++; console.error(`FAIL ${name}: ${err.message}`); }
 }
+
+// Existing 17 regression checks
 for (const [name, change] of [
   ['add', () => get().addMeal(meal('new', { slot: '간식' }))],
   ['update', () => get().updateMeal('meal', { title: '수정' })],
@@ -117,10 +178,325 @@ await check('successful save persists before success, filters tags', () => {
 });
 await check('cloud status exposes success and failure', async () => {
   reset(); useAppStore.setState({ currentUser: { uid: 'offline-test', isAnonymous: true } });
-  globalThis.cloudTransaction = async () => { throw new Error('offline'); };
+  globalThis.mockGetDoc = async () => { throw new Error('offline'); };
   assert.equal(await get().syncCloud(), false); assert.equal(get().syncStatus, 'error');
-  globalThis.cloudTransaction = async () => get().appState;
+  globalThis.mockGetDoc = async () => ({ exists: () => false, data: () => ({}) });
   assert.equal(await get().syncCloud(), true); assert.equal(get().syncStatus, 'synced');
 });
+
+// Phase 1 checks
+await check('syncCloud single-flight serializes concurrent calls and reruns on queued change', async () => {
+  reset();
+  useAppStore.setState({ currentUser: { uid: 'sf-test', isAnonymous: true } });
+  let running = 0;
+  let maxRunning = 0;
+  let calls = 0;
+  let releaseFirst;
+  const firstStarted = new Promise((r) => { releaseFirst = r; });
+  globalThis.mockGetDoc = async () => {
+    calls++;
+    running++;
+    maxRunning = Math.max(maxRunning, running);
+    if (calls === 1) {
+      await new Promise((resolve) => setTimeout(() => { releaseFirst(); resolve(); }, 30));
+    }
+    running--;
+    return { exists: () => false, data: () => ({}) };
+  };
+  const p1 = get().syncCloud();
+  const p2 = get().syncCloud();
+  await firstStarted;
+  await Promise.all([p1, p2]);
+  assert.equal(maxRunning, 1);
+  assert.equal(calls, 2);
+});
+
+await check('isNew flag is stripped in addMeal and normalizeState', () => {
+  reset();
+  assert.equal(get().addMeal(meal('fresh', { slot: '아침', isNew: true })), true);
+  const savedMeal = JSON.parse(stored.get(STORAGE_KEY)).meals.find((m) => m.id === 'fresh');
+  assert.equal('isNew' in savedMeal, false);
+  const normalized = normalizeState({ meals: [meal('legacy', { isNew: true })] });
+  assert.equal('isNew' in normalized.meals[0], false);
+  assert.equal(normalized.meals[0].mealTime, '');
+});
+
+await check('touchFavorite updates lastUsedAt', () => {
+  reset();
+  const before = get().appState.favorites[0].lastUsedAt;
+  assert.equal(get().touchFavorite('favorite'), true);
+  const after = get().appState.favorites[0].lastUsedAt;
+  assert.ok(after > before);
+  assert.equal(get().touchFavorite('missing'), false);
+});
+
+await check('josa handles parentheses, non-hangul suffix, and rieul batchim', () => {
+  assert.equal(josa('당(설탕)', '이/가'), '이');
+  assert.equal(josa('나트륨(염분)', '이/가'), '이');
+  assert.equal(josa('음료(차)', '이/가'), '가');
+  assert.equal(josa('물', '으로/로'), '로');
+  assert.equal(josa('밥', '으로/로'), '으로');
+  assert.equal(josa('감자', '으로/로'), '로');
+});
+
+await check('backup export/import merges safely and rejects malformed JSON', () => {
+  reset({ meals: [meal('local-1', { slot: '아침', title: '토스트' })] });
+  const exported = get().exportBackup();
+  const parsed = JSON.parse(exported);
+  assert.equal(parsed.app, 'kkinilog');
+  assert.equal(parsed.backupVersion, 1);
+
+  reset({ meals: [meal('current-1', { slot: '점심', title: '비빔밥' })] });
+  const imported = get().importBackup(exported);
+  assert.equal(imported.ok, true);
+  assert.equal(imported.mealCount, 1);
+  assert.equal(get().appState.meals.length, 2);
+
+  const badJson = get().importBackup('{broken');
+  assert.equal(badJson.ok, false);
+  assert.match(badJson.error, /JSON/);
+
+  const wrongShape = get().importBackup(JSON.stringify({ hello: 'world' }));
+  assert.equal(wrongShape.ok, false);
+  assert.match(wrongShape.error, /백업 형식/);
+});
+
+await check('deleteAccount respects cancel and wipes cloud + local on confirm', async () => {
+  reset({ meals: [meal('m1')] });
+  const user = { uid: 'del-uid', isAnonymous: false, displayName: 'Tester', metadata: { lastSignInTime: new Date().toISOString() } };
+  useAppStore.setState({ currentUser: { uid: user.uid, isAnonymous: false, displayName: user.displayName } });
+  globalThis.mockAuthUser = user;
+  stored.set(`kkinilog-photos-synced-${user.uid}`, JSON.stringify(['p1']));
+
+  const deletedDocs = [];
+  const batchDeleted = [];
+  let deletedAuthUser = null;
+  globalThis.mockDeleteDoc = (ref) => deletedDocs.push(ref);
+  globalThis.mockGetDocs = async () => ({ docs: [{ ref: 'users/del-uid/photos/p1' }] });
+  globalThis.mockWriteBatch = () => ({ delete: (r) => batchDeleted.push(r), set() {}, commit: async () => {} });
+  globalThis.mockDeleteUser = (u) => { deletedAuthUser = u.uid; };
+
+  configurePlatform({ confirm: async () => false });
+  assert.equal(await get().deleteAccount(), false);
+  assert.equal(deletedAuthUser, null);
+  assert.equal(get().appState.meals.length, 1);
+
+  configurePlatform({ confirm: async () => true });
+  assert.equal(await get().deleteAccount(), true);
+  assert.ok(batchDeleted.includes('users/del-uid/photos/p1'));
+  assert.equal(deletedDocs.length, 1);
+  assert.equal(deletedAuthUser, 'del-uid');
+  assert.equal(get().currentUser, null);
+  assert.equal(get().appState.meals.length, 0);
+  assert.equal(stored.get(STORAGE_KEY), undefined);
+  assert.equal(stored.get(`kkinilog-photos-synced-${user.uid}`), undefined);
+  globalThis.mockAuthUser = null;
+});
+
+await check('shouldShowConditionPrompt skips brand-new empty state and shows after history', () => {
+  reset({ meals: [], dailyNotes: {}, lastConditionSkippedDate: null, conditionPromptHour: 0 });
+  assert.equal(get().shouldShowConditionPrompt(), false);
+  assert.equal(get().addMeal(meal('first')), true);
+  assert.equal(get().shouldShowConditionPrompt(), true);
+});
+
+// Phase 2 & 3 checks
+await check('splitStateForV2 and assembleStateFromV2 round-trip losslessly', () => {
+  const original = normalizeState({
+    meals: [
+      meal('aug', { date: '2026-08-15', title: '냉면' }),
+      meal('sep', { date: '2026-09-27', title: '우동' }),
+      meal('bad', { date: 'legacy-date', title: '레거시' }),
+    ],
+    dailyNotes: {
+      '2026-08-15': { mood: 'good', memo: '좋음', updatedAt: 10 },
+      '2026-09-27': { mood: 'ok', memo: '보통', updatedAt: 20 },
+    },
+    trackedTags: ['veg'],
+  });
+  const { metaJson, monthKeys, monthPayloads } = splitStateForV2(original);
+  assert.deepEqual(monthKeys, ['2026-08', '2026-09']);
+  const monthDatas = monthKeys.map((k) => ({ month: k, payload: monthPayloads.get(k) }));
+  const restored = assembleStateFromV2({ meta: metaJson }, monthDatas, normalizeState);
+  assert.equal(restored.meals.length, 3);
+  assert.deepEqual(restored.meals.map((m) => m.id).sort(), ['aug', 'bad', 'sep']);
+  assert.equal(restored.dailyNotes['2026-08-15'].memo, '좋음');
+  assert.deepEqual(restored.trackedTags, ['veg']);
+});
+
+await check('v1 state auto-migrates to v2 and falls back cleanly on permission-denied', async () => {
+  reset({ meals: [meal('local-m', { date: '2026-10-01', slot: '아침', title: '사과' })] });
+  useAppStore.setState({ currentUser: { uid: 'mig-uid', isAnonymous: true } });
+
+  const writtenMonths = [];
+  let rootWrite = null;
+  globalThis.mockGetDoc = async () => ({
+    exists: () => true,
+    data: () => ({ state: JSON.stringify(normalizeState({ meals: [meal('cloud-v1', { date: '2026-09-10', title: '김밥' })] })) }),
+  });
+  globalThis.mockWriteBatch = () => ({
+    set: (ref, data) => writtenMonths.push({ ref, data }),
+    delete() {},
+    commit: async () => {},
+  });
+  globalThis.mockSetDoc = async (_ref, data) => { rootWrite = data; };
+
+  assert.equal(await get().syncCloud(), true);
+  assert.equal(rootWrite.schemaVersion, 2);
+  assert.deepEqual(rootWrite.months, ['2026-09', '2026-10']);
+  assert.equal(writtenMonths.length, 2);
+
+  // permission-denied fallback to v1 transaction
+  resetCloudSyncCache();
+  let v1Called = false;
+  globalThis.mockWriteBatch = () => ({
+    set() {},
+    delete() {},
+    commit: async () => {
+      const err = new Error('denied');
+      err.code = 'permission-denied';
+      throw err;
+    },
+  });
+  globalThis.cloudTransaction = async () => {
+    v1Called = true;
+    return get().appState;
+  };
+  assert.equal(await get().syncCloud(), true);
+  assert.equal(v1Called, true);
+});
+
+await check('fetchCloudPhoto falls back to legacy Firestore on Storage object-not-found or unauthorized', async () => {
+  reset();
+  const sampleBytes = new Uint8Array([1, 2, 3, 4]);
+  // object-not-found -> legacy Firestore read
+  globalThis.mockGetDoc = async () => ({
+    exists: () => true,
+    data: () => ({ data: Bytes.fromUint8Array(sampleBytes), type: 'image/webp' }),
+  });
+  const fromLegacy = await fetchCloudPhoto('u1', 'legacy-photo-1');
+  assert.ok(fromLegacy && fromLegacy.startsWith('data:image/webp;base64,'));
+
+  // storage unauthorized -> disables Storage and still reads Firestore
+  resetPhotoCloudCache();
+  globalThis.mockStorageGetBytes = async () => {
+    const err = new Error('unauth');
+    err.code = 'storage/unauthorized';
+    throw err;
+  };
+  const fromFallback = await fetchCloudPhoto('u1', 'legacy-photo-2');
+  assert.ok(fromFallback && fromFallback.startsWith('data:image/webp;base64,'));
+});
+
+await check('signInWithToss and signInWithApple delegate to platform auth adapters', async () => {
+  reset();
+  let customTokenSeen = null;
+  globalThis.mockCustomTokenSignIn = async (_auth, token) => {
+    customTokenSeen = token;
+    return { user: { uid: 'toss_42', isAnonymous: false, displayName: 'Toss' } };
+  };
+  configurePlatform({
+    auth: {
+      signInWithToss: async () => ({ customToken: 'ct-xyz' }),
+      signInWithApple: async () => ({ user: { uid: 'apple_9', isAnonymous: false, displayName: 'Apple' } }),
+    },
+  });
+  assert.equal(await get().signInWithToss(), true);
+  assert.equal(customTokenSeen, 'ct-xyz');
+  assert.equal(get().currentUser.uid, 'toss_42');
+
+  assert.equal(await get().signInWithApple(), true);
+  assert.equal(get().currentUser.uid, 'apple_9');
+});
+
+await check('deleteAccount for Toss user reauthenticates before deleting cloud data', async () => {
+  reset({ meals: [meal('t1')] });
+  const staleTime = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const user = { uid: 'toss_99', isAnonymous: false, displayName: 'Toss', metadata: { lastSignInTime: staleTime } };
+  useAppStore.setState({ currentUser: { uid: user.uid, isAnonymous: false, displayName: user.displayName } });
+  globalThis.mockAuthUser = user;
+
+  const events = [];
+  let failTossAuth = true;
+  configurePlatform({
+    confirm: async () => true,
+    auth: {
+      signInWithToss: async () => {
+        events.push('toss_reauth');
+        if (failTossAuth) {
+          const err = new Error('cancelled');
+          err.code = 'TOSS_AUTH_CANCELLED';
+          throw err;
+        }
+        return { customToken: 'fresh-ct' };
+      },
+    },
+  });
+  globalThis.mockCustomTokenSignIn = async (_auth, token) => {
+    events.push(`signInWithCustomToken:${token}`);
+    const refreshed = { ...user, metadata: { lastSignInTime: new Date().toISOString() } };
+    globalThis.mockAuthUser = refreshed;
+    return { user: refreshed };
+  };
+  globalThis.mockDeleteDoc = () => events.push('deleteDoc');
+  globalThis.mockDeleteUser = () => events.push('deleteUser');
+
+  // Cancelled reauth must NOT wipe cloud data
+  assert.equal(await get().deleteAccount(), false);
+  assert.deepEqual(events, ['toss_reauth']);
+
+  // Successful reauth happens BEFORE deleteDoc and deleteUser
+  events.length = 0;
+  failTossAuth = false;
+  assert.equal(await get().deleteAccount(), true);
+  assert.deepEqual(events, ['toss_reauth', 'signInWithCustomToken:fresh-ct', 'deleteDoc', 'deleteUser']);
+});
+
+await check('importBackup restores deleted meal and survives cloud tombstone merge', async () => {
+  reset({ meals: [meal('keep-me', { date: '2026-09-27', slot: '아침', title: '토스트', updatedAt: 100 })] });
+  const backupJson = get().exportBackup();
+
+  assert.equal(get().deleteMeal('keep-me'), true);
+  assert.equal(get().appState.meals.length, 0);
+  const oldTombstone = get().appState.deleted['keep-me'];
+  assert.ok(oldTombstone > 0);
+
+  const res = get().importBackup(backupJson);
+  assert.equal(res.ok, true);
+  assert.equal(res.mealCount, 1);
+  assert.equal(get().appState.meals.length, 1);
+  assert.equal(get().appState.deleted['keep-me'], undefined);
+
+  // Subsequent cloud sync where cloud still has the older tombstone must keep the restored meal
+  useAppStore.setState({ currentUser: { uid: 'restore-uid', isAnonymous: true } });
+  globalThis.mockGetDoc = async () => ({
+    exists: () => true,
+    data: () => ({
+      state: JSON.stringify(normalizeState({ meals: [], deleted: { 'keep-me': oldTombstone } })),
+    }),
+  });
+  assert.equal(await get().syncCloud(), true);
+  assert.equal(get().appState.meals.length, 1);
+  assert.equal(get().appState.meals[0].id, 'keep-me');
+});
+
+await check('signInWithApple recovers from credential-already-in-use via OAuthProvider.credentialFromError', async () => {
+  reset();
+  configurePlatform({ auth: { signInWithApple: null, signInWithGoogle: null, signInWithToss: null, reauthenticate: null } });
+  globalThis.mockAuthUser = { uid: 'anon_1', isAnonymous: true };
+  let signedInCred = null;
+  globalThis.mockLinkWithPopup = async () => {
+    const err = new Error('in use');
+    err.code = 'auth/credential-already-in-use';
+    throw err;
+  };
+  globalThis.mockAppleCredentialFromError = () => ({ providerId: 'apple.com', idToken: 'tok-1' });
+  globalThis.mockSignInWithCredential = async (_auth, cred) => {
+    signedInCred = cred;
+  };
+  assert.equal(await get().signInWithApple(), true);
+  assert.deepEqual(signedInCred, { providerId: 'apple.com', idToken: 'tok-1' });
+});
+
 console.log(`${failures} failure(s)`);
 process.exit(failures ? 1 : 0);

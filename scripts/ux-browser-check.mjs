@@ -14,22 +14,52 @@ const page = await context.newPage();
 await page.clock.setFixedTime(new Date('2026-09-27T07:00:00Z'));
 page.setDefaultTimeout(6000);
 const errors = []; page.on('pageerror', e => errors.push(e.message));
-let acceptConfirm = false;
-page.on('dialog', d => acceptConfirm ? d.accept() : d.dismiss());
 const meal = (id = 'lunch', extra = {}) => ({ id, date: '2026-09-27', slot: '점심', title: '우동', tags: ['flour', 'delivery'], photos: [], fullness: '적당함', carbs: '보통', speed: '모르겠음', memo: '회의 후 먹음', createdAt: 1, mealTime: '12:10', ...extra });
 const fixture = { settingsVersion: 7, conditionPromptHour: 6, dailyNotes: { '2026-09-27': { mood: 'good', memo: '' } }, trackedTags: ['flour', 'sweet', 'veg'], meals: [meal(), meal('breakfast', { slot: '아침', title: '샐러드', tags: ['veg'] }), meal('drink', { slot: '음료', title: '물', tags: ['water'] })], favorites: [] };
+const samplePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh7kAAAAASUVORK5CYII=';
 async function state() { return page.evaluate(() => JSON.parse(localStorage.getItem('kkinilog-state-v1-react'))); }
 async function seed(extra = {}) {
-  acceptConfirm = false;
   await page.goto(appUrl);
   await page.evaluate(data => { localStorage.clear(); localStorage.setItem('kkinilog-state-v1-react', JSON.stringify(data)); }, { ...fixture, ...extra });
   await page.reload(); await page.getByRole('button', { name: '검색', exact: true }).waitFor();
+}
+async function putIdbPhoto(id, dataUrl = samplePng) {
+  await page.evaluate(({ id, dataUrl }) => new Promise((resolve, reject) => {
+    const req = indexedDB.open('kkinilog-photos', 1);
+    req.onupgradeneeded = (e) => e.target.result.createObjectStore('photos');
+    req.onsuccess = (e) => {
+      const tx = e.target.result.transaction('photos', 'readwrite');
+      tx.objectStore('photos').put(dataUrl, id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    };
+    req.onerror = () => reject(req.error);
+  }), { id, dataUrl });
+}
+async function getIdbPhoto(id) {
+  return page.evaluate((id) => new Promise((resolve) => {
+    const req = indexedDB.open('kkinilog-photos', 1);
+    req.onupgradeneeded = (e) => e.target.result.createObjectStore('photos');
+    req.onsuccess = (e) => {
+      const tx = e.target.result.transaction('photos', 'readonly');
+      const g = tx.objectStore('photos').get(id);
+      g.onsuccess = () => resolve(g.result || null);
+      g.onerror = () => resolve(null);
+    };
+    req.onerror = () => resolve(null);
+  }), id);
 }
 async function failStorage() {
   await page.evaluate(() => { window.originalSet = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === 'kkinilog-state-v1-react') throw new Error('quota'); window.originalSet.call(this, key, value); }; });
 }
 async function openDetail() { await page.getByRole('button', { name: /^점심 ·/ }).click(); await page.locator('#detail-title').waitFor(); }
 async function openEditor() { await page.getByRole('button', { name: '오늘 끼니 기록 추가', exact: true }).click(); await page.locator('#editor-title').waitFor(); }
+async function answerConfirm(buttonName) {
+  const alert = page.getByRole('alertdialog');
+  await alert.waitFor();
+  await alert.getByRole('button', { name: buttonName, exact: true }).click();
+  await alert.waitFor({ state: 'hidden' });
+}
 let failures = 0;
 async function check(name, run) {
   try { await run(); console.log('PASS', name); }
@@ -45,15 +75,21 @@ await check('new meal storage failure retains draft', async () => {
 await check('detail save and delete failure retain record', async () => {
   await seed(); await openDetail(); await page.locator('#detail-title').fill('수정 기록'); await failStorage();
   await page.getByRole('button', { name: '저장', exact: true }).click(); assert.equal(await page.locator('#detail-title').inputValue(), '수정 기록');
-  assert.equal((await state()).meals[0].title, '우동'); acceptConfirm = true;
-  await page.getByRole('button', { name: '삭제', exact: true }).click(); assert.equal((await state()).meals.length, 3);
+  assert.equal((await state()).meals[0].title, '우동');
+  await page.getByRole('button', { name: '삭제', exact: true }).click(); await answerConfirm('삭제');
+  assert.equal((await state()).meals.length, 3);
   assert.equal(await page.locator('#detail-title').count(), 1);
 });
 await check('close and repeated back cancellation preserve draft and history', async () => {
   await seed(); await openEditor(); await page.locator('#editor-title').fill('닫기 전 입력');
-  await page.getByRole('button', { name: '닫기', exact: true }).click(); assert.equal(await page.locator('#editor-title').inputValue(), '닫기 전 입력');
-  for (let i = 0; i < 2; i++) { await page.evaluate(() => history.back()); await page.waitForTimeout(100); assert.equal(await page.locator('#editor-title').inputValue(), '닫기 전 입력'); }
-  acceptConfirm = true; await page.evaluate(() => history.back()); await page.locator('#editor-title').waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '닫기', exact: true }).click(); await answerConfirm('계속 작성');
+  assert.equal(await page.locator('#editor-title').inputValue(), '닫기 전 입력');
+  for (let i = 0; i < 2; i++) {
+    await page.evaluate(() => history.back()); await answerConfirm('계속 작성');
+    assert.equal(await page.locator('#editor-title').inputValue(), '닫기 전 입력');
+  }
+  await page.evaluate(() => history.back()); await answerConfirm('닫기');
+  await page.locator('#editor-title').waitFor({ state: 'hidden' });
   assert.equal(await page.getByRole('button', { name: '검색', exact: true }).count(), 1);
 });
 await check('slot switch clears hidden tags and allows alcohol', async () => {
@@ -120,7 +156,8 @@ await check('slow photo blocks save and preserves processed photo', async () => 
 });
 await check('320px photo menu stays in hero and search has no overflow', async () => {
   await seed(); await page.setViewportSize({ width: 320, height: 568 });
-  await page.evaluate(async () => { const { putPhoto } = await import('/kkinilog/src/utils/photoDB.js'); await putPhoto('existing', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh7kAAAAASUVORK5CYII='); const data = JSON.parse(localStorage.getItem('kkinilog-state-v1-react')); data.meals[0].photos = ['existing']; localStorage.setItem('kkinilog-state-v1-react', JSON.stringify(data)); });
+  await putIdbPhoto('existing');
+  await page.evaluate(() => { const data = JSON.parse(localStorage.getItem('kkinilog-state-v1-react')); data.meals[0].photos = ['existing']; localStorage.setItem('kkinilog-state-v1-react', JSON.stringify(data)); });
   await page.reload(); await openDetail(); await page.getByRole('button', { name: '사진 편집', exact: true }).click();
   const add = page.getByRole('button', { name: '추가', exact: true }); await add.waitFor(); const box = await add.boundingBox(); const menu = await add.locator('..').boundingBox();
   assert.ok(box.y >= menu.y && box.y + box.height <= menu.y + menu.height);
@@ -149,11 +186,13 @@ await check('photo limit announces count and attaches five', async () => {
   await page.getByRole('button', { name: '저장', exact: true }).click(); assert.equal((await state()).meals.at(-1).photos.length, 5);
 });
 await check('canceling photo removal retains original file', async () => {
-  await seed(); await page.evaluate(async () => { const { putPhoto } = await import('/kkinilog/src/utils/photoDB.js'); await putPhoto('keep-photo', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh7kAAAAASUVORK5CYII='); const data = JSON.parse(localStorage.getItem('kkinilog-state-v1-react')); data.meals[0].photos = ['keep-photo']; localStorage.setItem('kkinilog-state-v1-react', JSON.stringify(data)); });
+  await seed(); await putIdbPhoto('keep-photo');
+  await page.evaluate(() => { const data = JSON.parse(localStorage.getItem('kkinilog-state-v1-react')); data.meals[0].photos = ['keep-photo']; localStorage.setItem('kkinilog-state-v1-react', JSON.stringify(data)); });
   await page.reload(); await openDetail(); await page.getByRole('button', { name: '사진 편집', exact: true }).click();
-  acceptConfirm = true; await page.getByRole('button', { name: '삭제', exact: true }).first().click(); await page.getByRole('button', { name: '닫기', exact: true }).click();
+  await page.getByRole('button', { name: '삭제', exact: true }).first().click(); await answerConfirm('삭제');
+  await page.getByRole('button', { name: '닫기', exact: true }).click(); await answerConfirm('닫기');
   assert.equal((await state()).meals[0].photos.length, 1);
-  assert.ok(await page.evaluate(async () => (await import('/kkinilog/src/utils/photoDB.js')).getPhoto('keep-photo')));
+  assert.ok(await getIdbPhoto('keep-photo'));
 });
 await check('nested search/detail restores focus, closes only top overlay', async () => {
   await seed(); await page.getByRole('button', { name: '검색', exact: true }).click(); await page.getByRole('textbox').fill('우동');
@@ -164,7 +203,7 @@ await check('nested search/detail restores focus, closes only top overlay', asyn
   assert.equal(await page.evaluate(() => document.body.style.overflow), '');
 });
 await check('desktop and mobile share the same shell, navigation and overlays', async () => {
-  await page.evaluate(async () => { const { putPhoto } = await import('/kkinilog/src/utils/photoDB.js'); await putPhoto('layout-photo', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh7kAAAAASUVORK5CYII='); });
+  await putIdbPhoto('layout-photo');
   for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 844 }); await seed({ meals: [meal('lunch', { photos: ['layout-photo'] })] });
     const shell = await page.locator('.app-shell').boundingBox();
