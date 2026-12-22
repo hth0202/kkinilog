@@ -498,6 +498,16 @@ await check('signInWithApple recovers from credential-already-in-use via OAuthPr
   assert.deepEqual(signedInCred, { providerId: 'apple.com', idToken: 'tok-1' });
 });
 
+await check('importBackup skips broken items and keeps the valid ones', () => {
+  reset({ meals: [] });
+  const result = get().importBackup(JSON.stringify({
+    app: 'kkinilog',
+    state: { meals: [null, meal('ok'), meal('no-date', { date: undefined }), meal('bad-date', { date: '2026-99-99' }), meal('bad-slot', { slot: 'x' })], favorites: [null] },
+  }));
+  assert.equal(result.ok, true);
+  assert.deepEqual(get().appState.meals.map((m) => m.id), ['ok']);
+});
+
 await check('clearIfTossUnlinked wipes only when Toss confirms the link is gone', async () => {
   reset({ meals: [meal('local')] });
   let unlinked = true;
