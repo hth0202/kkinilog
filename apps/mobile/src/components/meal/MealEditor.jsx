@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  useAppStore, getPlatform, tagsForSlot, trimMealMemo, trimMealTitle, formatHistoryDate,
+  useAppStore, getPlatform, applyFavoriteToDraft, trimMealMemo, trimMealTitle, formatHistoryDate,
 } from '@kkinilog/core';
 import { useHistoryBack } from '../../hooks/useHistoryBack';
 import { useDialog } from '../../hooks/useDialog';
@@ -10,6 +10,7 @@ import MealFormBody from './MealFormBody';
 export default function MealEditor() {
   const editor = useAppStore((s) => s.editor);
   const closeEditor = useAppStore((s) => s.closeEditor);
+  const setViewedDate = useAppStore((s) => s.setViewedDate);
   const addMeal = useAppStore((s) => s.addMeal);
   const touchFavorite = useAppStore((s) => s.touchFavorite);
   const appState = useAppStore((s) => s.appState);
@@ -67,21 +68,14 @@ export default function MealEditor() {
     });
     if (!saved) { setSaving(false); return; }
     photos.photoSession.commit();
+    if (cleanDraft.date !== editor.date) setViewedDate(cleanDraft.date);
     closeEditor();
     showToast('기록했어요');
     setSaving(false);
   }
 
   function applyFavorite(fav) {
-    setDraft((d) => ({
-      ...d,
-      title: fav.title,
-      tags: tagsForSlot(fav.tags, d.slot),
-      fullness: fav.fullness,
-      carbs: fav.carbs,
-      speed: fav.speed,
-      memo: fav.memo,
-    }));
+    setDraft((d) => applyFavoriteToDraft(d, fav, meals));
     touchFavorite(fav.id);
   }
 

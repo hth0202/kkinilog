@@ -1,4 +1,4 @@
-import { DEFAULT_TAGS, MEAL_SLOT_ORDER, REPEATABLE_SLOTS } from '../constants';
+import { DEFAULT_TAGS, MEAL_SLOT_ORDER, REPEATABLE_SLOTS, SYMPTOM_TAGS } from '../constants';
 import { todayKey, effectiveDateKey, addDays, weekStartByOffset, weekEndByOffset } from './date';
 
 export function tagById(id) {
@@ -104,6 +104,42 @@ export function countTags(meals) {
     meal.tags.forEach((id) => { acc[id] = (acc[id] || 0) + 1; });
     return acc;
   }, {});
+}
+
+// tracked는 태그 목록과 수치에, signals는 요약 문구와 하이라이트에 쓴다.
+export function summaryTagCounts(meals, trackedTags) {
+  const counts = Object.entries(countTags(meals));
+  const pick = (ids) => Object.fromEntries(counts.filter(([id]) => ids.includes(id)));
+  return { tracked: pick(trackedTags), signals: pick([...trackedTags, ...SYMPTOM_TAGS]) };
+}
+
+// 즐겨찾기에서는 음식 정보만 가져온다. 식후 증상, 포만감, 속도, 메모는 먹을 때마다 달라서
+// 그대로 복사하면 겪지 않은 증상이 집계된다.
+export function applyFavoriteToDraft(draft, favorite, meals) {
+  let { slot } = draft;
+  if (isRepeatableSlot(favorite.slot)) slot = favorite.slot;
+  else if (slot === '음료') slot = slotIsTaken(meals, favorite.slot, draft.id, draft.date) ? '간식' : favorite.slot;
+  const foodTags = favorite.tags.filter((id) => tagById(id)?.category !== '먹고 나서');
+  return { ...draft, slot, title: favorite.title, tags: tagsForSlot(foodTags, slot), carbs: favorite.carbs };
+}
+
+// 날짜 안에서도 홈 화면과 같은 순서를 쓴다. 최신순이면 그 순서를 뒤집는다.
+export function searchMealsByDate(meals, query, order = 'newest', dayStartHour = 0) {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const byDate = new Map();
+  meals.forEach((m) => {
+    const texts = [m.title, m.slot, m.memo, ...m.tags.map((id) => tagById(id)?.label)];
+    if (!texts.some((text) => String(text ?? '').toLowerCase().includes(q))) return;
+    byDate.set(m.date, [...(byDate.get(m.date) ?? []), m]);
+  });
+  const groups = [...byDate.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([date]) => {
+      const matched = new Set(byDate.get(date));
+      return [date, mealsForDate(meals, date, dayStartHour).filter((m) => matched.has(m))];
+    });
+  return order === 'newest' ? groups.reverse().map(([date, list]) => [date, list.reverse()]) : groups;
 }
 
 export function getStreakDays(meals, dayStartHour = 0) {

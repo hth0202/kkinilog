@@ -285,10 +285,12 @@ export default function MealFormBody({
       )}
 
       {/* Fullness */}
-      <div className="bg-surface rounded-lg p-4 shadow-float">
-        <label className="block text-caption font-bold text-muted mb-2">포만감</label>
-        <Segmented options={FULLNESS_OPTIONS} value={draft.fullness} onChange={(v) => update('fullness', v)} />
-      </div>
+      {draft.slot !== '음료' && (
+        <div className="bg-surface rounded-lg p-4 shadow-float">
+          <label className="block text-caption font-bold text-muted mb-2">포만감</label>
+          <Segmented options={FULLNESS_OPTIONS} value={draft.fullness} onChange={(v) => update('fullness', v)} />
+        </div>
+      )}
 
       {/* Speed */}
       {draft.slot !== '음료' && (

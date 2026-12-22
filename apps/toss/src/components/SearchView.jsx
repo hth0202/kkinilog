@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, ListRow, TextField } from '@toss/tds-mobile';
-import { useAppStore, dateFromKey, tagById } from '@kkinilog/core';
+import { useAppStore, dateFromKey, tagById, searchMealsByDate, formatTimeDisplay } from '@kkinilog/core';
 
 function formatSearchDate(dateKey) {
   const date = dateFromKey(dateKey);
@@ -12,6 +12,7 @@ function formatSearchDate(dateKey) {
 
 export default function SearchView() {
   const meals = useAppStore((s) => s.appState?.meals ?? []);
+  const dayStartHour = useAppStore((s) => s.appState?.conditionPromptHour ?? 0);
   const closeSearch = useAppStore((s) => s.closeSearch);
   const openMealDetail = useAppStore((s) => s.openMealDetail);
   const [query, setQuery] = useState('');
@@ -29,29 +30,11 @@ export default function SearchView() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [closeSearch]);
 
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return meals
-      .filter((m) =>
-        [m.title, m.slot, m.memo, ...m.tags.map((id) => tagById(id)?.label)].some((text) =>
-          String(text ?? '').toLowerCase().includes(q)
-        )
-      )
-      .sort((a, b) => {
-        const cmp = a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt ?? 0) - (b.createdAt ?? 0);
-        return sortOrder === 'newest' ? -cmp : cmp;
-      });
-  }, [query, meals, sortOrder]);
-
-  const grouped = useMemo(() => {
-    const map = new Map();
-    results.forEach((meal) => {
-      if (!map.has(meal.date)) map.set(meal.date, []);
-      map.get(meal.date).push(meal);
-    });
-    return [...map.entries()];
-  }, [results]);
+  const grouped = useMemo(
+    () => searchMealsByDate(meals, query, sortOrder, dayStartHour),
+    [query, meals, sortOrder, dayStartHour],
+  );
+  const resultCount = grouped.reduce((sum, [, dayMeals]) => sum + dayMeals.length, 0);
 
   return (
     <div className="toss-overlay" role="dialog" aria-modal="true" aria-label="기록 검색" aria-hidden={Boolean(mealDetailId) || undefined}>
@@ -71,9 +54,9 @@ export default function SearchView() {
           onChange={(e) => setQuery(e.target.value)}
         />
 
-        {query.trim() && results.length > 0 && (
+        {query.trim() && resultCount > 0 && (
           <div className="toss-date-row">
-            <span className="toss-muted">{results.length}개 결과</span>
+            <span className="toss-muted">{resultCount}개 결과</span>
             <div style={{ display: 'flex', gap: 6 }}>
               <Button
                 size="small"
@@ -103,7 +86,7 @@ export default function SearchView() {
           </p>
         )}
 
-        {query.trim() && results.length === 0 && (
+        {query.trim() && resultCount === 0 && (
           <p className="toss-muted" style={{ textAlign: 'center', marginTop: 32 }}>
             검색 결과가 없어요. 다른 키워드로 찾아봐요
           </p>
@@ -123,7 +106,7 @@ export default function SearchView() {
                       <ListRow.Texts
                         type="2RowTypeA"
                         top={meal.title || '제목 없음'}
-                        bottom={`${meal.slot} · ${meal.fullness}`}
+                        bottom={[meal.slot, formatTimeDisplay(meal.mealTime), meal.slot !== '음료' && meal.fullness].filter(Boolean).join(' · ')}
                       />
                     }
                     right={

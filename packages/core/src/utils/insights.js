@@ -190,6 +190,7 @@ function watchTagMessage(tag, count, drinkCount) {
 }
 
 export function flowInsight(weekMeals, counts, streak = 0, period = '이번 주', trackedTags = null) {
+  if (!weekMeals.length) return `${period} 기록이 없어요`;
   const s = computeSignals(weekMeals, counts);
   const drinkCounts = countTags(weekMeals.filter((m) => m.slot === '음료'));
 

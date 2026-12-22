@@ -91,6 +91,17 @@ export default function HomeView() {
             }}
             className="toss-select"
           />
+          {!isToday && (
+            <Button
+              size="small"
+              variant="weak"
+              color="dark"
+              style={{ minHeight: 44, minWidth: 44 }}
+              onClick={() => { setViewedDate(today); setDateInputOpen(false); }}
+            >
+              오늘
+            </Button>
+          )}
         </div>
       )}
 
@@ -137,7 +148,7 @@ export default function HomeView() {
             const tags = meal.tags.map(tagById).filter(Boolean).slice(0, 3);
             const subParts = [meal.slot];
             if (meal.mealTime) subParts.push(formatTimeDisplay(meal.mealTime));
-            subParts.push(meal.fullness);
+            if (meal.slot !== '음료') subParts.push(meal.fullness);
             if (meal.photos?.length) subParts.push(`사진 ${meal.photos.length}`);
             return (
               <div key={meal.id} style={{ borderBottom: '1px solid #f2f4f6' }}>

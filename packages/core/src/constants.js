@@ -29,6 +29,8 @@ export const DEFAULT_TAGS = [
 
 export const DEFAULT_TRACKED_TAGS = ['flour', 'sweet', 'veg'];
 export const TRACKED_TAG_LIMIT = 5;
+// 요약에 표시할 태그로 고르지 않아도 요약 문구에 항상 반영하는 식후 증상.
+export const SYMPTOM_TAGS = ['heartburn', 'bloat', 'stomachache', 'sleepy'];
 export const FAVORITES_LIMIT = 8;
 export const MAX_PHOTOS_PER_MEAL = 5;
 export const MEAL_TITLE_LIMIT = 30;

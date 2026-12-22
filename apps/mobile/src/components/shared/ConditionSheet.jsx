@@ -15,10 +15,11 @@ export default function ConditionSheet() {
   const dateKey = conditionSheet?.date;
   const selectedMood = conditionSheet?.selectedMood ?? null;
   const existing = appState?.dailyNotes?.[dateKey];
-  const isEdit = !!existing?.mood;
+  // 오늘 컨디션을 아직 안 남겼을 때만 건너뛸 수 있다. 수정하거나 지난 날짜를 열었으면 취소다.
+  const canSkip = !existing?.mood && dateKey === today;
 
   // 처음 묻는 시트를 뒤로가기로 닫으면 건너뛰기로 처리해 다시 뜨지 않게 한다.
-  useHistoryBack(isEdit ? closeConditionSheet : skipCondition);
+  useHistoryBack(canSkip ? skipCondition : closeConditionSheet);
 
   const [memo, setMemo] = useState(existing?.memo ?? '');
 
@@ -37,7 +38,7 @@ export default function ConditionSheet() {
   };
 
   return (
-    <BottomSheet onClose={isEdit ? closeConditionSheet : skipCondition}>
+    <BottomSheet onClose={canSkip ? skipCondition : closeConditionSheet}>
       <div className="px-4 pb-2">
         <p className="text-center font-bold text-body mb-5">{formatHistoryDate(dateKey, today)} 컨디션은요?</p>
 
@@ -76,7 +77,7 @@ export default function ConditionSheet() {
         </div>
 
         <div className="flex gap-3">
-          {isEdit ? (
+          {!canSkip ? (
             <button
               type="button"
               onClick={closeConditionSheet}

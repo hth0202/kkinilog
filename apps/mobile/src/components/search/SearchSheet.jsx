@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { useAppStore, dateFromKey, tagById } from '@kkinilog/core';
+import { useAppStore, dateFromKey, searchMealsByDate } from '@kkinilog/core';
 import MealCard from '../home/MealCard';
 import { useHistoryBack } from '../../hooks/useHistoryBack';
 import { useDialog } from '../../hooks/useDialog';
@@ -14,6 +14,7 @@ function formatSearchDate(dateKey) {
 
 export default function SearchSheet({ onClose }) {
   const meals = useAppStore((s) => s.appState?.meals ?? []);
+  const dayStartHour = useAppStore((s) => s.appState?.conditionPromptHour ?? 0);
   const [query, setQuery] = useState('');
   const [sortOrder, setSortOrder] = useState('newest');
   const inputRef = useRef(null);
@@ -25,25 +26,11 @@ export default function SearchSheet({ onClose }) {
     inputRef.current?.focus();
   }, []);
 
-  const results = useMemo(() => {
-    const q = query.trim();
-    if (!q) return [];
-    const filtered = meals.filter((m) => [m.title, m.slot, m.memo, ...m.tags.map((id) => tagById(id)?.label)]
-      .some((text) => String(text ?? '').toLowerCase().includes(q.toLowerCase())));
-    return filtered.sort((a, b) => {
-      const cmp = a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt ?? 0) - (b.createdAt ?? 0);
-      return sortOrder === 'newest' ? -cmp : cmp;
-    });
-  }, [query, meals, sortOrder]);
-
-  const grouped = useMemo(() => {
-    const map = new Map();
-    results.forEach((meal) => {
-      if (!map.has(meal.date)) map.set(meal.date, []);
-      map.get(meal.date).push(meal);
-    });
-    return [...map.entries()];
-  }, [results]);
+  const grouped = useMemo(
+    () => searchMealsByDate(meals, query, sortOrder, dayStartHour),
+    [query, meals, sortOrder, dayStartHour],
+  );
+  const resultCount = grouped.reduce((sum, [, dayMeals]) => sum + dayMeals.length, 0);
 
   const hasQuery = query.trim().length > 0;
 
@@ -79,9 +66,9 @@ export default function SearchSheet({ onClose }) {
       </div>
 
       {/* Sort + count */}
-      {hasQuery && results.length > 0 && (
+      {hasQuery && resultCount > 0 && (
         <div className="flex items-center justify-between px-4 pt-3 pb-1">
-          <span className="text-caption text-muted">{results.length}개</span>
+          <span className="text-caption text-muted">{resultCount}개</span>
           <div className="flex gap-1.5">
             {['newest', 'oldest'].map((order) => (
               <button
@@ -99,7 +86,7 @@ export default function SearchSheet({ onClose }) {
 
       {/* Results */}
       <div className="flex-1 overflow-y-auto px-4 pt-3 pb-10">
-        {hasQuery && results.length === 0 && (
+        {hasQuery && resultCount === 0 && (
           <p className="text-caption text-muted text-center mt-16">검색 결과가 없어요</p>
         )}
         {!hasQuery && (

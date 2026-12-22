@@ -65,7 +65,7 @@ export default function ConditionBottomSheet() {
           label="한 줄 메모 (선택)"
           labelOption="sustain"
           maxLength={CONDITION_NOTE_LIMIT}
-          placeholder="오늘 컨디션에 대한 메모를 남겨요"
+          placeholder="컨디션에 대한 메모를 남겨요"
           value={memo}
           onChange={(e) => setMemo(e.target.value)}
         />

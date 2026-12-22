@@ -49,9 +49,12 @@ export default function MealCard({ meal }) {
     return { first: truncated, extra: items.length - 1 || null };
   })();
 
-  const details = [meal.fullness];
-  if (meal.slot !== '음료' && meal.carbs) details.push(`탄수화물 ${meal.carbs}`);
-  if (meal.speed && meal.speed !== '모르겠음') details.push(meal.speed);
+  const details = [];
+  if (meal.slot !== '음료') {
+    details.push(meal.fullness);
+    if (meal.carbs) details.push(`탄수화물 ${meal.carbs}`);
+    if (meal.speed && meal.speed !== '모르겠음') details.push(meal.speed);
+  }
 
   return (
     <button
@@ -72,7 +75,7 @@ export default function MealCard({ meal }) {
             {meal.memo && <MemoIcon />}
             {meal.photos?.length > 0 && <PhotoIcon />}
           </div>
-          <p className="text-caption text-muted mt-0.5">{details.join(' · ')}</p>
+          {details.length > 0 && <p className="text-caption text-muted mt-0.5">{details.join(' · ')}</p>}
         </div>
         <ChevronRightIcon />
       </div>

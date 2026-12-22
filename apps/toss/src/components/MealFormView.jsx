@@ -3,7 +3,7 @@ import { Button, FixedBottomCTA, TextArea, TextField } from '@toss/tds-mobile';
 import {
   useAppStore, getPlatform, MEAL_SLOTS, FULLNESS_OPTIONS, CARB_OPTIONS, SPEED_OPTIONS,
   MEAL_TITLE_LIMIT, MEAL_MEMO_LIMIT, FAVORITES_LIMIT, MAX_PHOTOS_PER_MEAL,
-  visibleTagsForSlot, slotIsTaken, applyTagToggle, tagsForSlot,
+  visibleTagsForSlot, slotIsTaken, applyTagToggle, tagsForSlot, applyFavoriteToDraft,
   trimMealTitle, trimMealMemo, compressImage, optimizePhoto, putPhoto, deletePhoto, photoErrorMessage,
 } from '@kkinilog/core';
 import {
@@ -125,7 +125,7 @@ export default function MealFormView({ mode }) {
         title: isEdit ? '수정을 취소할까요?' : '작성을 취소할까요?',
         message: '저장하지 않은 내용이 있어요. 닫으면 사라져요.',
         confirmLabel: '닫기',
-        cancelLabel: '계속 작성',
+        cancelLabel: isEdit ? '계속 수정' : '계속 작성',
         danger: true,
       });
       if (!ok) return;
@@ -249,7 +249,7 @@ export default function MealFormView({ mode }) {
     const saved = isEdit ? updateMeal(draft.id, payload) : addMeal(payload);
     if (!saved) return;
     committedRef.current = true;
-    if (!isEdit) setViewedDate(payload.date);
+    if (payload.date !== sourceMeal.date) setViewedDate(payload.date);
     closeNow();
     showToast(isEdit ? '저장했어요' : '기록했어요');
   }
@@ -342,15 +342,7 @@ export default function MealFormView({ mode }) {
                   type="button"
                   className="toss-chip"
                   onClick={() => {
-                    setDraft((d) => ({
-                      ...d,
-                      title: fav.title,
-                      tags: tagsForSlot(fav.tags, d.slot),
-                      fullness: fav.fullness,
-                      carbs: fav.carbs,
-                      speed: fav.speed,
-                      memo: fav.memo,
-                    }));
+                    setDraft((d) => applyFavoriteToDraft(d, fav, meals));
                     touchFavorite(fav.id);
                   }}
                 >
@@ -526,21 +518,23 @@ export default function MealFormView({ mode }) {
           </div>
         )}
 
-        <div>
-          <span className="toss-label">포만감</span>
-          <div className="toss-chip-row">
-            {FULLNESS_OPTIONS.map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => update('fullness', opt)}
-                className={`toss-chip ${draft.fullness === opt ? 'active-care' : ''}`}
-              >
-                {opt}
-              </button>
-            ))}
+        {draft.slot !== '음료' && (
+          <div>
+            <span className="toss-label">포만감</span>
+            <div className="toss-chip-row">
+              {FULLNESS_OPTIONS.map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => update('fullness', opt)}
+                  className={`toss-chip ${draft.fullness === opt ? 'active-care' : ''}`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {draft.slot !== '음료' && (
           <div>

@@ -11,6 +11,7 @@ export default function MealDetail() {
   const mealDetailId = useAppStore((s) => s.mealDetailId);
   const appState = useAppStore((s) => s.appState);
   const closeMealDetail = useAppStore((s) => s.closeMealDetail);
+  const setViewedDate = useAppStore((s) => s.setViewedDate);
   const updateMeal = useAppStore((s) => s.updateMeal);
   const deleteMeal = useAppStore((s) => s.deleteMeal);
   const addFavorite = useAppStore((s) => s.addFavorite);
@@ -67,6 +68,7 @@ export default function MealDetail() {
     if (!title) { showToast('먹은 것을 입력해주세요'); return; }
     if (!updateMeal(draft.id, { ...draft, title, memo: trimMealMemo(draft.memo), mealTime: draft.mealTime || '' })) return;
     photos.photoSession.commit();
+    if (draft.date !== initialRef.current.date) setViewedDate(draft.date);
     closeMealDetail();
     showToast('저장했어요');
   }

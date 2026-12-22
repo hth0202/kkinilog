@@ -135,6 +135,9 @@ export default function SettingsTab() {
             {tagEditMode ? '완료' : '편집'}
           </button>
         </div>
+        <p className="text-caption text-muted mb-3">
+          고른 태그의 횟수를 요약에 보여줘요. 속쓰림, 더부룩함, 배아픔, 졸림은 고르지 않아도 여러 번 기록하면 알려줘요.
+        </p>
 
         {tagEditMode ? (
           <>

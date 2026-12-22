@@ -80,6 +80,9 @@ export default function SettingsView() {
             {tagEditMode ? '완료' : '편집'}
           </Button>
         </div>
+        <p className="toss-muted" style={{ margin: '0 0 12px' }}>
+          고른 태그의 횟수를 요약에 보여줘요. 속쓰림, 더부룩함, 배아픔, 졸림은 고르지 않아도 여러 번 기록하면 알려줘요.
+        </p>
         {tagEditMode ? (
           CATEGORIES.map((cat) => {
             const tags = DEFAULT_TAGS.filter((t) => selectedTags.includes(t.id) && t.category === cat);

@@ -60,7 +60,7 @@ const result = await build({
 const {
   useAppStore, normalizeState, configurePlatform, STORAGE_KEY, TOSS_UID_KEY,
   splitStateForV2, assembleStateFromV2, resetCloudSyncCache, resetPhotoCloudCache,
-  tagsForSlot, applyTagToggle, migrateSpeed, todayInsight, flowInsight, getWeekHighlights, josa, sortMealsForDisplay,
+  summaryTagCounts, applyFavoriteToDraft, searchMealsByDate, tagsForSlot, applyTagToggle, migrateSpeed, todayInsight, flowInsight, getWeekHighlights, josa, sortMealsForDisplay,
   fetchCloudPhoto, Bytes,
 } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
 
@@ -154,7 +154,7 @@ await check('weekly copy reports real counts and selected period', () => {
 await check('weekly insight shows findings and advice or short guidance', () => {
   const neutral = Array.from({ length: 26 }, (_, i) => meal(String(i), { fullness: '가볍게 먹음' }));
   for (const meals of [[], [meal()], [meal('drink', { slot: '음료' })], neutral]) {
-    assert.equal(flowInsight(meals, {}, 0, '이번 주', []), '아직 눈에 띄는 식습관 특징은 없어요');
+    assert.equal(flowInsight(meals, {}, 0, '이번 주', []), meals.length ? '아직 눈에 띄는 식습관 특징은 없어요' : '이번 주 기록이 없어요');
   }
   const fast = neutral.slice(0, 3).map(m => ({ ...m, speed: '20분 이내' }));
   assert.match(flowInsight(fast, {}), /3끼.*천천히/);
@@ -545,6 +545,42 @@ await check('snacks follow the eaten time, or entry order when no time is set', 
   assert.equal(order([at('b', '간식', 7, '16:00'), at('n', '간식', 2.5), at('a', '음료', 9, '14:00')]), '아침 점심 a b n 저녁');
   const lateLunch = [at('점심', '점심', 1, '15:30'), at('간식', '간식', 2, '15:00')];
   assert.equal(sortMealsForDisplay(lateLunch).map((m) => m.id).join(' '), '간식 점심');
+});
+
+await check('symptoms reach the summary even when their tags are not tracked', () => {
+  const week = Array.from({ length: 4 }, (_, i) => meal(`w${i}`, { tags: ['heartburn', 'delivery', 'flour'] }));
+  const { tracked, signals } = summaryTagCounts(week, ['flour']);
+  assert.deepEqual(tracked, { flour: 4 });
+  assert.deepEqual(signals, { flour: 4, heartburn: 4 });
+  assert.match(flowInsight(week, signals, 0, '이번 주', ['flour']), /속쓰림을 4번/);
+  assert.ok(getWeekHighlights(week, signals, 0).some((h) => h.type === 'watch' && /속쓰림/.test(h.text)));
+});
+
+await check('favorites bring food only, never past symptoms', () => {
+  const draft = meal('new', { slot: '점심', title: '', tags: [], fullness: '적당함', speed: '모르겠음', memo: '' });
+  const fav = { slot: '저녁', title: '마라탕', tags: ['spicy', 'heartburn', 'late'], carbs: '많이', fullness: '배 터질 것 같음', speed: '20분 이내', memo: '속이 쓰렸다' };
+  const next = applyFavoriteToDraft(draft, fav, []);
+  assert.deepEqual([next.slot, next.title, next.tags, next.carbs], ['점심', '마라탕', ['spicy'], '많이']);
+  assert.deepEqual([next.fullness, next.speed, next.memo], ['적당함', '모르겠음', '']);
+
+  const coffee = applyFavoriteToDraft(draft, { slot: '음료', title: '커피', tags: ['caffeine'], carbs: '없음' }, []);
+  assert.deepEqual([coffee.slot, coffee.tags], ['음료', ['caffeine']]);
+  assert.equal(applyFavoriteToDraft({ ...draft, slot: '음료' }, fav, []).slot, '저녁');
+  assert.equal(applyFavoriteToDraft({ ...draft, slot: '음료' }, fav, [meal('d', { slot: '저녁', date: draft.date })]).slot, '간식');
+});
+
+await check('search lists each day in the same order as home', () => {
+  const day = '2026-01-05';
+  const meals = [
+    meal('dinner', { date: day, slot: '저녁', title: '밥', createdAt: 1 }),
+    meal('breakfast', { date: day, slot: '아침', title: '밥', createdAt: 2 }),
+    meal('next', { date: '2026-01-06', slot: '점심', title: '밥', createdAt: 0 }),
+    meal('other', { date: day, slot: '점심', title: '면', createdAt: 3 }),
+  ];
+  const ids = (order) => searchMealsByDate(meals, ' 밥 ', order).map(([date, list]) => [date, list.map((m) => m.id)]);
+  assert.deepEqual(ids('oldest'), [[day, ['breakfast', 'dinner']], ['2026-01-06', ['next']]]);
+  assert.deepEqual(ids('newest'), [['2026-01-06', ['next']], [day, ['dinner', 'breakfast']]]);
+  assert.deepEqual(searchMealsByDate(meals, '  '), []);
 });
 
 await check('importBackup skips broken items and keeps the valid ones', () => {
