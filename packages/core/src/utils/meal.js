@@ -53,29 +53,44 @@ export function migrateSpeed(speed) {
   return speed;
 }
 
-function displayOrderForMeal(meal, mainMeals) {
+const USUAL_MEAL_MINUTES = { 아침: 8 * 60, 점심: 12 * 60, 저녁: 18 * 60 };
+
+// 하루 시작 시간 전에 먹은 것은 그날의 끝으로 본다(시작이 6시면 새벽 1시는 25시).
+function minutesOfDay(mealTime, dayStartHour) {
+  const match = /^(\d{2}):(\d{2})/.exec(mealTime || '');
+  if (!match) return null;
+  const hour = Number(match[1]);
+  return (hour < dayStartHour ? hour + 24 : hour) * 60 + Number(match[2]);
+}
+
+// 간식·음료를 어느 끼니 뒤에 둘지 정한다. 먹은 시간이 있으면 시간으로, 없으면 입력한 순서로 비교한다.
+function displayOrderForMeal(meal, mainMeals, dayStartHour) {
   if (!isRepeatableSlot(meal.slot)) return (MEAL_SLOT_ORDER[meal.slot] ?? 10) * 1000;
-  const mealTs = Number(meal.createdAt || 0);
-  const anchor = mainMeals.reduce((latest, main) => {
-    if (Number(main.createdAt || 0) > mealTs) return latest;
-    return Math.max(latest, MEAL_SLOT_ORDER[main.slot] ?? latest);
-  }, -1);
+  const eatenAt = minutesOfDay(meal.mealTime, dayStartHour);
+  const isBefore = (main) => (eatenAt === null
+    ? Number(main.createdAt || 0) <= Number(meal.createdAt || 0)
+    : (minutesOfDay(main.mealTime, dayStartHour) ?? USUAL_MEAL_MINUTES[main.slot]) <= eatenAt);
+  const anchor = mainMeals.filter(isBefore)
+    .reduce((latest, main) => Math.max(latest, MEAL_SLOT_ORDER[main.slot] ?? latest), -1);
   return anchor * 1000 + 500;
 }
 
-export function sortMealsForDisplay(meals) {
+export function sortMealsForDisplay(meals, dayStartHour = 0) {
   const main = meals.filter((m) => !isRepeatableSlot(m.slot));
+  const order = new Map(meals.map((m) => [m, displayOrderForMeal(m, main, dayStartHour)]));
+  const eatenAt = (m) => minutesOfDay(m.mealTime, dayStartHour) ?? Infinity;
   return [...meals].sort((a, b) => {
-    const diff = displayOrderForMeal(a, main) - displayOrderForMeal(b, main);
+    const diff = order.get(a) - order.get(b);
     if (diff !== 0) return diff;
+    if (eatenAt(a) !== eatenAt(b)) return eatenAt(a) < eatenAt(b) ? -1 : 1;
     const tsDiff = Number(a.createdAt || 0) - Number(b.createdAt || 0);
     if (tsDiff !== 0) return tsDiff;
     return String(a.id ?? '').localeCompare(String(b.id ?? ''));
   });
 }
 
-export function mealsForDate(meals, dateKey) {
-  return sortMealsForDisplay(meals.filter((m) => m.date === dateKey));
+export function mealsForDate(meals, dateKey, dayStartHour = 0) {
+  return sortMealsForDisplay(meals.filter((m) => m.date === dateKey), dayStartHour);
 }
 
 export function mealsForWeekOffset(meals, offset, dayStartHour = 0) {

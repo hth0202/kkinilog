@@ -60,7 +60,7 @@ const result = await build({
 const {
   useAppStore, normalizeState, configurePlatform, STORAGE_KEY, TOSS_UID_KEY,
   splitStateForV2, assembleStateFromV2, resetCloudSyncCache, resetPhotoCloudCache,
-  tagsForSlot, applyTagToggle, migrateSpeed, todayInsight, flowInsight, getWeekHighlights, josa,
+  tagsForSlot, applyTagToggle, migrateSpeed, todayInsight, flowInsight, getWeekHighlights, josa, sortMealsForDisplay,
   fetchCloudPhoto, Bytes,
 } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
 
@@ -531,6 +531,20 @@ await check('insight tiers: symptoms first, chosen tags beat the default fullnes
   const busy = getWeekHighlights(...week(12, (i) => [i < 4 ? 'heartburn' : 'comfortable', 'veg', 'protein', 'home']), 0);
   assert.equal(busy.length, 4);
   assert.ok(busy.some((h) => h.type === 'watch' && /속쓰림/.test(h.text)));
+});
+
+await check('snacks follow the eaten time, or entry order when no time is set', () => {
+  const at = (id, slot, createdAt, mealTime = '') => meal(id, { slot, createdAt, mealTime });
+  const mains = [at('아침', '아침', 1), at('점심', '점심', 2), at('저녁', '저녁', 3)];
+  const order = (extra, hour = 6) => sortMealsForDisplay([...extra, ...mains], hour).map((m) => m.id).join(' ');
+  assert.equal(order([at('간식', '간식', 9, '15:00')]), '아침 점심 간식 저녁');
+  assert.equal(order([at('간식', '간식', 9)]), '아침 점심 저녁 간식');
+  assert.equal(order([at('간식', '간식', 2.5)]), '아침 점심 간식 저녁');
+  assert.equal(order([at('야식', '간식', 9, '01:00')]), '아침 점심 저녁 야식');
+  assert.equal(order([at('커피', '음료', 9, '07:00')]), '커피 아침 점심 저녁');
+  assert.equal(order([at('b', '간식', 7, '16:00'), at('n', '간식', 2.5), at('a', '음료', 9, '14:00')]), '아침 점심 a b n 저녁');
+  const lateLunch = [at('점심', '점심', 1, '15:30'), at('간식', '간식', 2, '15:00')];
+  assert.equal(sortMealsForDisplay(lateLunch).map((m) => m.id).join(' '), '간식 점심');
 });
 
 await check('importBackup skips broken items and keeps the valid ones', () => {

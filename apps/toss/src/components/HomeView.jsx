@@ -20,7 +20,7 @@ export default function HomeView() {
   const [dateInputOpen, setDateInputOpen] = useState(false);
 
   const allMeals = appState?.meals ?? [];
-  const meals = mealsForDate(allMeals, viewedDate);
+  const meals = mealsForDate(allMeals, viewedDate, appState?.conditionPromptHour);
   const counts = countTags(meals);
   const isToday = viewedDate === today;
   const dayCopy = isToday ? '오늘' : '이날';

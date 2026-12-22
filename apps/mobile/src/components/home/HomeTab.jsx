@@ -51,7 +51,7 @@ export default function HomeTab() {
     }
   }
 
-  const meals = mealsForDate(appState?.meals ?? [], viewedDate);
+  const meals = mealsForDate(appState?.meals ?? [], viewedDate, appState?.conditionPromptHour);
   const isToday = viewedDate === effectiveToday;
   const dayCopy = isToday ? '오늘' : '이날';
 
