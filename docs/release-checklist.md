@@ -30,6 +30,10 @@
 
 ## 2. 앱인토스(Apps in Toss) 출시
 
+> **현재 기본값은 로그인 없는 버전**입니다. 기록은 기기에만 저장되고 Firebase Blaze 요금제, mTLS 인증서, Functions, 연결 해제 웹훅이 모두 필요 없습니다.
+> 이 버전은 ① 콘솔에 미니앱 등록 ② `npm -w @kkinilog/toss run build:ait` ③ `.ait` 업로드 후 콘솔 QR로 확인 ④ 검토 요청 순서로 출시합니다.
+> 아래 항목 중 토스 로그인, Firebase, Functions, `.env` 관련 내용은 나중에 `VITE_TOSS_LOGIN=1`로 로그인을 켤 때만 진행합니다.
+
 - [ ] 앱인토스 콘솔에 개인사업자 등록 및 미니앱 생성 (`appName` 확정)
 - [ ] 콘솔에서 **토스 로그인** 약관 동의 및 **mTLS 인증서(`_public.crt`, `_private.key`)** 발급
 - [ ] Firebase CLI 설치 및 로그인 후 Secrets 등록:

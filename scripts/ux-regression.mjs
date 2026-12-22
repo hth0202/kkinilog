@@ -58,7 +58,7 @@ const result = await build({
   } }],
 });
 const {
-  useAppStore, normalizeState, configurePlatform, STORAGE_KEY,
+  useAppStore, normalizeState, configurePlatform, STORAGE_KEY, TOSS_UID_KEY,
   splitStateForV2, assembleStateFromV2, resetCloudSyncCache, resetPhotoCloudCache,
   tagsForSlot, applyTagToggle, migrateSpeed, todayInsight, flowInsight, getWeekHighlights, josa,
   fetchCloudPhoto, Bytes,
@@ -496,6 +496,34 @@ await check('signInWithApple recovers from credential-already-in-use via OAuthPr
   };
   assert.equal(await get().signInWithApple(), true);
   assert.deepEqual(signedInCred, { providerId: 'apple.com', idToken: 'tok-1' });
+});
+
+await check('clearIfTossUnlinked wipes only when Toss confirms the link is gone', async () => {
+  reset({ meals: [meal('local')] });
+  let unlinked = true;
+  let asked = 0;
+  configurePlatform({ auth: { isTossUnlinked: async () => { asked++; return unlinked; } } });
+
+  // 토스로 로그인한 적 없는 기기의 기록은 확인조차 하지 않고 그대로 둔다.
+  assert.equal(await get().clearIfTossUnlinked(), false);
+  assert.equal(asked, 0);
+  assert.equal(get().appState.meals.length, 1);
+
+  await get().setUser({ uid: 'toss_7', isAnonymous: false });
+  assert.equal(stored.get(TOSS_UID_KEY), 'toss_7');
+  await get().setUser(null);
+
+  // 세션만 풀리고 연결은 살아 있으면 지우지 않는다.
+  unlinked = false;
+  assert.equal(await get().clearIfTossUnlinked(), false);
+  assert.equal(get().appState.meals.length, 1);
+
+  unlinked = true;
+  assert.equal(await get().clearIfTossUnlinked(), true);
+  assert.equal(get().appState.meals.length, 0);
+  assert.equal(stored.has(STORAGE_KEY), false);
+  assert.equal(stored.has(TOSS_UID_KEY), false);
+  configurePlatform({ auth: { isTossUnlinked: null } });
 });
 
 console.log(`${failures} failure(s)`);

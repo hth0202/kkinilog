@@ -19,6 +19,7 @@ const defaultPlatform = {
     signInWithApple: null,
     signInWithToss: null,
     reauthenticate: null,
+    isTossUnlinked: null,
   },
 };
 

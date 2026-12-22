@@ -9,6 +9,7 @@ import {
 import {
   canUseTossMediaBridge, captureTossCamera, pickTossAlbumPhotos,
 } from '../adapters/tossPlatform';
+import { mediaErrorMessage } from '../adapters/bridgeUtils';
 
 export default function MealFormView({ mode }) {
   const isEdit = mode === 'edit';
@@ -28,6 +29,7 @@ export default function MealFormView({ mode }) {
   const showToast = useAppStore((s) => s.showToast);
   const loadPhoto = useAppStore((s) => s.loadPhoto);
   const deletePhotos = useAppStore((s) => s.deletePhotos);
+  const setViewedDate = useAppStore((s) => s.setViewedDate);
 
   const sourceMeal = isEdit
     ? appState?.meals?.find((m) => m.id === mealDetailId)
@@ -173,7 +175,8 @@ export default function MealFormView({ mode }) {
       const uri = await captureTossCamera();
       if (uri) await attachDataUris([uri]);
     } catch (err) {
-      showToast(err?.message || '카메라를 열지 못했어요. 권한 설정을 확인해주세요');
+      const message = mediaErrorMessage(err, '카메라');
+      if (message) showToast(message);
     } finally {
       setProcessing(false);
     }
@@ -190,7 +193,8 @@ export default function MealFormView({ mode }) {
       const uris = await pickTossAlbumPhotos(MAX_PHOTOS_PER_MEAL - draft.photos.length);
       if (uris.length) await attachDataUris(uris);
     } catch (err) {
-      showToast(err?.message || '앨범을 열지 못했어요. 권한 설정을 확인해주세요');
+      const message = mediaErrorMessage(err, '앨범');
+      if (message) showToast(message);
     } finally {
       setProcessing(false);
     }
@@ -245,6 +249,7 @@ export default function MealFormView({ mode }) {
     const saved = isEdit ? updateMeal(draft.id, payload) : addMeal(payload);
     if (!saved) return;
     committedRef.current = true;
+    if (!isEdit) setViewedDate(payload.date);
     closeNow();
     showToast(isEdit ? '저장했어요' : '기록했어요');
   }
@@ -297,6 +302,7 @@ export default function MealFormView({ mode }) {
   }
 
   const currentPhotoUrl = draft.photos.length ? photoCache[draft.photos[photoIdx]] : null;
+  const photoMissing = draft.photos.length > 0 && currentPhotoUrl === null;
 
   return (
     <div className="toss-overlay" role="dialog" aria-modal="true" aria-label={isEdit ? '끼니 수정' : '끼니 기록'}>
@@ -370,7 +376,9 @@ export default function MealFormView({ mode }) {
               </button>
             ) : (
               <span className="toss-muted">
-                {draft.photos.length ? '사진을 불러오고 있어요' : '식사 사진을 남길 수 있어요'}
+                {photoMissing
+                  ? '이 휴대폰에 없는 사진이에요'
+                  : draft.photos.length ? '사진을 불러오고 있어요' : '식사 사진을 남길 수 있어요'}
               </span>
             )}
           </div>
@@ -563,7 +571,8 @@ export default function MealFormView({ mode }) {
         />
       </div>
 
-      {isEdit ? (
+      {/* 하단 버튼은 오버레이보다 위에 뜨므로 사진 뷰어가 열리면 숨긴다. */}
+      {viewerOpen ? null : isEdit ? (
         <FixedBottomCTA.Double
           leftButton={
             <Button color="danger" variant="weak" disabled={processing} onClick={handleDelete}>

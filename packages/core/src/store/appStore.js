@@ -10,7 +10,7 @@ import { getPlatform } from '../platform';
 import {
   DEFAULT_TAGS, DEFAULT_TRACKED_TAGS, TRACKED_TAG_LIMIT,
   FULLNESS_OPTIONS, CARB_OPTIONS, SPEED_OPTIONS,
-  CONDITION_NOTE_LIMIT, MAX_PHOTOS_PER_MEAL, SETTINGS_VERSION, STORAGE_KEY, MEAL_SLOTS,
+  CONDITION_NOTE_LIMIT, MAX_PHOTOS_PER_MEAL, SETTINGS_VERSION, STORAGE_KEY, TOSS_UID_KEY, MEAL_SLOTS,
 } from '../constants';
 import { effectiveDateKey, dateFromKey, formatDateKey, todayKey } from '../utils/date';
 import { tagsForSlot, migrateSpeed, slotIsTaken } from '../utils/meal';
@@ -380,7 +380,30 @@ export const useAppStore = create((set, get) => ({
       resetCloudSyncCache();
     }
     set({ currentUser: toUserInfo(user), syncStatus: 'idle' });
+    if (nextUid?.startsWith('toss_')) {
+      try {
+        getPlatform().storage.setItem(TOSS_UID_KEY, nextUid);
+      } catch {
+        /* ignore */
+      }
+    }
     if (user) await get().syncCloud();
+  },
+
+  // 토스 앱에서 연결을 끊은 계정의 기록을 기기에서 지운다. 지웠으면 true.
+  // 로그인 세션이 없다는 것만으로는 지우지 않는다(일시 오류로 풀린 세션의 미동기화 기록 보호).
+  async clearIfTossUnlinked() {
+    const isTossUnlinked = getPlatform().auth?.isTossUnlinked;
+    if (!isTossUnlinked) return false;
+    const uid = auth.currentUser?.uid ?? getPlatform().storage.getItem(TOSS_UID_KEY);
+    if (!uid?.startsWith('toss_')) return false;
+    if (!(await isTossUnlinked())) return false;
+    await get()._resetLocalSession(uid);
+    if (auth.currentUser) {
+      await firebaseSignOut(auth).catch((err) => console.error('로그아웃 실패:', err));
+    }
+    get().showToast('토스 연결이 해제되어 이 기기의 기록을 지웠어요');
+    return true;
   },
 
   // ── Meals ─────────────────────────────────────────────
@@ -758,6 +781,7 @@ export const useAppStore = create((set, get) => ({
     resetCloudSyncCache();
     try {
       getPlatform().storage.removeItem(STORAGE_KEY);
+      getPlatform().storage.removeItem(TOSS_UID_KEY);
     } catch {
       /* ignore */
     }

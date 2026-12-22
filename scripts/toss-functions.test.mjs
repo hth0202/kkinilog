@@ -7,6 +7,7 @@ import {
   validateUserKey,
   verifyWebhookSecret,
 } from '../functions/src/security.js';
+import { mediaErrorMessage, toLoginError, utf8ToBase64 } from '../apps/toss/src/adapters/bridgeUtils.js';
 
 let failures = 0;
 async function check(name, run) {
@@ -132,6 +133,28 @@ await check('exchangeTossAuthorizationCode rejects oversized code and invalid us
     }),
     (err) => err instanceof TossApiError && err.status === 502 && err.errorCode === 'INVALID_USER_KEY'
   );
+});
+
+await check('toLoginError treats both Toss cancel codes as cancellation only', () => {
+  for (const code of ['LOGIN_NOT_COMPLETED', 'LOGIN_CODE_NOT_EXIST']) {
+    assert.equal(toLoginError({ code }).code, 'TOSS_AUTH_CANCELLED');
+    assert.equal(toLoginError({ errorCode: code }).code, 'TOSS_AUTH_CANCELLED');
+  }
+  assert.equal(toLoginError({ code: 'LOGIN_FAILED', message: 'raw' }).code, 'LOGIN_FAILED');
+  assert.match(toLoginError({ code: 'LOGIN_NETWORK_ERROR' }).message, /인터넷 연결/);
+  assert.doesNotMatch(toLoginError(new Error('raw')).message, /raw/);
+});
+
+await check('mediaErrorMessage stays silent on cancel and never leaks raw errors', () => {
+  assert.equal(mediaErrorMessage({ code: 'CANCELED' }, '카메라'), null);
+  assert.match(mediaErrorMessage({ code: 'OS_PERMISSION_DENIED' }, '카메라'), /휴대폰 설정/);
+  assert.match(mediaErrorMessage({ code: 'PERMISSION_DENIED' }, '앨범'), /앨범 사용을 허용/);
+  assert.doesNotMatch(mediaErrorMessage(new Error('raw'), '앨범'), /raw/);
+});
+
+await check('utf8ToBase64 round-trips Korean text beyond one chunk', () => {
+  const text = '김밥🍙'.repeat(20000);
+  assert.equal(Buffer.from(utf8ToBase64(text), 'base64').toString('utf8'), text);
 });
 
 console.log(`${failures} failure(s)`);

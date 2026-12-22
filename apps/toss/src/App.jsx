@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { graniteEvent } from '@apps-in-toss/web-framework';
 import { Tab, Toast } from '@toss/tds-mobile';
 import { auth } from '@kkinilog/core/sync/firebase';
 import { useAppStore } from '@kkinilog/core';
-import { hydrateTossKey } from './adapters/tossPlatform';
+import { useConfirmStore } from './adapters/confirmStore';
+import { hydrateTossKey, TOSS_LOGIN_ENABLED } from './adapters/tossPlatform';
+import { useBackEvent } from './adapters/useBackEvent';
 import HomeView from './components/HomeView';
 import SummaryView from './components/SummaryView';
 import SettingsView from './components/SettingsView';
@@ -26,10 +27,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!TOSS_LOGIN_ENABLED) return undefined;
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (user?.uid) {
         await hydrateTossKey(`kkinilog-photos-synced-${user.uid}`);
       }
+      if (await useAppStore.getState().clearIfTossUnlinked()) return;
+      if (auth.currentUser?.uid !== user?.uid) return;
       setUser(user);
     });
     return unsub;
@@ -37,12 +41,13 @@ export default function App() {
 
   useEffect(() => {
     const store = useAppStore.getState;
-    function onVisibility() {
+    async function onVisibility() {
       if (document.visibilityState === 'hidden') {
         store().flushCloud();
         return;
       }
       store().refreshToday();
+      if (await store().clearIfTossUnlinked()) return;
       store().syncCloud();
     }
     const onOnline = () => store().syncCloud();
@@ -56,35 +61,20 @@ export default function App() {
     };
   }, []);
 
+  const confirmOpen = useConfirmStore((s) => Boolean(s.dialog));
   const hasOverlay = Boolean(conditionSheet || editor || mealDetailId || searchOpen);
-  useEffect(() => {
-    if (!hasOverlay) return;
-    let cleanup;
-    try {
-      cleanup = graniteEvent.addEventListener('backEvent', {
-        onEvent: () => {
-          const s = useAppStore.getState();
-          if (s.conditionSheet) {
-            s.closeConditionSheet();
-          } else if (s.editor || s.mealDetailId) {
-            window.dispatchEvent(new CustomEvent('kkinilog:toss-close-form'));
-          } else if (s.searchOpen) {
-            s.closeSearch();
-          }
-        },
-        onError: () => {},
-      });
-    } catch {
-      /* non-WebView environment */
+  useBackEvent(hasOverlay || confirmOpen, () => {
+    const s = useAppStore.getState();
+    if (confirmOpen) {
+      useConfirmStore.getState().closeConfirm(false);
+    } else if (s.conditionSheet) {
+      s.closeConditionSheet();
+    } else if (s.editor || s.mealDetailId) {
+      window.dispatchEvent(new CustomEvent('kkinilog:toss-close-form'));
+    } else if (s.searchOpen) {
+      s.closeSearch();
     }
-    return () => {
-      try {
-        cleanup?.();
-      } catch {
-        /* ignore */
-      }
-    };
-  }, [hasOverlay]);
+  });
 
   if (!appState) return null;
 

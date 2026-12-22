@@ -3,6 +3,8 @@ import { BottomSheet, Button, ListRow } from '@toss/tds-mobile';
 import {
   useAppStore, getPlatform, DEFAULT_TAGS, TRACKED_TAG_LIMIT, APP_VERSION, tagById, formatDateKey,
 } from '@kkinilog/core';
+import { saveJsonFile, TOSS_LOGIN_ENABLED } from '../adapters/tossPlatform';
+import { useBackEvent } from '../adapters/useBackEvent';
 
 const CATEGORIES = ['줄이기', '챙기기', '식사 상황', '먹고 나서'];
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
@@ -25,6 +27,7 @@ export default function SettingsView() {
   const [tagEditMode, setTagEditMode] = useState(false);
   const [legalModal, setLegalModal] = useState(null); // 'privacy' | 'terms' | null
   const importRef = useRef(null);
+  useBackEvent(Boolean(legalModal), () => setLegalModal(null));
 
   const trackedTags = appState?.trackedTags ?? [];
   const selectedTags = appState?.selectedTags ?? [];
@@ -32,21 +35,15 @@ export default function SettingsView() {
   const promptHour = appState?.conditionPromptHour ?? 6;
   const isSignedIn = Boolean(currentUser && !currentUser.isAnonymous);
 
-  function handleExport() {
+  async function handleExport() {
     try {
-      const json = exportBackup();
-      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `kkinilog-backup-${formatDateKey(new Date())}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('백업 파일을 내려받았어요');
-    } catch {
-      showToast('백업 파일을 만들지 못했어요');
+      await saveJsonFile(exportBackup(), `kkinilog-backup-${formatDateKey(new Date())}.json`);
+      showToast('백업 파일을 저장했어요');
+    } catch (err) {
+      console.error('백업 저장 실패:', err);
+      showToast(err?.code === 'UNSUPPORTED_APP_VERSION'
+        ? '토스 앱을 업데이트하면 백업 파일을 저장할 수 있어요'
+        : '백업 파일을 저장하지 못했어요. 잠시 후 다시 시도해주세요');
     }
   }
 
@@ -173,12 +170,14 @@ export default function SettingsView() {
         </div>
         <input ref={importRef} type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={handleImportFile} />
         <p className="toss-muted" style={{ marginTop: 8 }}>
-          끼니·컨디션·즐겨찾기·설정을 JSON으로 백업하고 불러올 수 있어요. (사진 제외)
+          {TOSS_LOGIN_ENABLED
+            ? '끼니, 컨디션, 즐겨찾기, 설정을 파일로 저장하고 다시 불러올 수 있어요. 사진은 담기지 않아요.'
+            : '기록은 이 휴대폰에만 저장돼요. 휴대폰을 바꾸거나 토스 앱을 지우면 사라질 수 있으니 가끔 내보내 주세요. 사진은 백업 파일에 담기지 않아요.'}
         </p>
       </section>
 
       {/* 계정 (토스 로그인 전용) */}
-      <section>
+      {TOSS_LOGIN_ENABLED && <section>
         <strong style={{ display: 'block', fontSize: 15, marginBottom: 8 }}>계정</strong>
         {isSignedIn ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -212,7 +211,7 @@ export default function SettingsView() {
             </p>
           </div>
         )}
-      </section>
+      </section>}
 
       {/* 앱 정보 및 약관 (앱 내 인라인 표시 — 외부 링크 없음) */}
       <section>
@@ -241,7 +240,15 @@ export default function SettingsView() {
           <strong style={{ fontSize: 18 }}>
             {legalModal === 'privacy' ? '개인정보처리방침' : '이용약관 및 건강 면책'}
           </strong>
-          {legalModal === 'privacy' ? (
+          {legalModal === 'privacy' && !TOSS_LOGIN_ENABLED ? (
+            <div className="toss-muted" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <p style={{ margin: 0 }}>1. 수집 항목: 끼니록은 개인정보를 서버로 수집하지 않습니다. 직접 입력한 식사, 컨디션 기록과 식사 사진은 이용자의 휴대폰에만 저장됩니다.</p>
+              <p style={{ margin: 0 }}>2. 카메라와 앨범: 식사 사진을 넣을 때만 사용하며, 고른 사진은 외부로 전송하지 않습니다.</p>
+              <p style={{ margin: 0 }}>3. 보관 및 파기: 기록은 앱에서 직접 지울 수 있고, 지운 기록은 복구할 수 없습니다. 내보낸 백업 파일은 이용자가 직접 관리합니다.</p>
+              <p style={{ margin: 0 }}>4. 제3자 제공: 개인정보를 제3자에게 제공하지 않습니다.</p>
+              <p style={{ margin: 0 }}>5. 문의: hth@han-dot.com</p>
+            </div>
+          ) : legalModal === 'privacy' ? (
             <div className="toss-muted" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <p style={{ margin: 0 }}>1. 수집 항목: 토스 로그인 식별자(userKey), 사용자가 직접 입력한 식사·컨디션 기록 및 식사 사진.</p>
               <p style={{ margin: 0 }}>2. 이용 목적: 개인 식습관 기록 저장, 요약 통계 제공, 기기 간 클라우드 동기화.</p>

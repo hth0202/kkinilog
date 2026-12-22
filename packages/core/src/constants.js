@@ -57,3 +57,5 @@ export const CONDITION_MOODS = [
 ];
 
 export const STORAGE_KEY = 'kkinilog-state-v1-react';
+// 이 기기에서 마지막으로 로그인한 토스 계정 uid. 토스 연결 해제 뒤 기기 기록을 지울 때 쓴다.
+export const TOSS_UID_KEY = 'kkinilog-toss-uid';

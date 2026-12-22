@@ -7,6 +7,9 @@ const require = createRequire(import.meta.url);
 const reactDir = path.dirname(require.resolve('react/package.json'));
 const reactDomDir = path.dirname(require.resolve('react-dom/package.json'));
 
+// packages/core/src/sync/firebase.js가 읽는다.
+process.env.VITE_AUTH_POPUP = '0';
+
 export default defineConfig({
   base: './',
   resolve: {
