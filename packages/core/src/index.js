@@ -10,3 +10,4 @@ export * from './utils/text.js';
 export * from './utils/photo.js';
 export * from './utils/photoDB.js';
 export * from './utils/backup.js';
+export * from './utils/patterns.js';

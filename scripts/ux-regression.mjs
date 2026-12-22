@@ -60,7 +60,7 @@ const result = await build({
 const {
   useAppStore, normalizeState, configurePlatform, STORAGE_KEY, TOSS_UID_KEY,
   splitStateForV2, assembleStateFromV2, resetCloudSyncCache, resetPhotoCloudCache,
-  summaryTagCounts, applyFavoriteToDraft, searchMealsByDate, tagsForSlot, applyTagToggle, migrateSpeed, todayInsight, flowInsight, getWeekHighlights, josa, sortMealsForDisplay,
+  DEFAULT_TAGS, findPattern, findChange, summaryInsight, addDays, effectiveDateKey, summaryTagCounts, applyFavoriteToDraft, searchMealsByDate, tagsForSlot, applyTagToggle, migrateSpeed, todayInsight, flowInsight, getWeekHighlights, josa, sortMealsForDisplay,
   fetchCloudPhoto, Bytes,
 } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
 
@@ -554,6 +554,59 @@ await check('symptoms reach the summary even when their tags are not tracked', (
   assert.deepEqual(signals, { flour: 4, heartburn: 4 });
   assert.match(flowInsight(week, signals, 0, '이번 주', ['flour']), /속쓰림을 4번/);
   assert.ok(getWeekHighlights(week, signals, 0).some((h) => h.type === 'watch' && /속쓰림/.test(h.text)));
+});
+
+await check('patterns need repeated overlap beyond the usual rate', () => {
+  const span = { weekStart: '2026-01-22', endDate: '2026-01-28' };
+  const day = (i) => addDays('2026-01-01', i);
+  const make = (tagsFor, extra = () => ({})) => Array.from({ length: 28 }, (_, i) => meal(`p${i}`, { date: day(i), tags: tagsFor(i), ...extra(i) }));
+  const spicy = [3, 10, 17, 24];
+  const linked = make((i) => [...(spicy.includes(i) ? ['spicy'] : []), ...([3, 10, 24, 6].includes(i) ? ['heartburn'] : [])]);
+  assert.equal(findPattern({ meals: linked, ...span }), '최근 4주 동안 속쓰림을 기록한 4번 중 3번은 매운 음식을 먹었을 때예요');
+  assert.match(findPattern({ meals: linked, ...span, period: '지난주' }), /^지난주까지 4주 동안/);
+  // 매일 먹는 음식은 겹쳐도 비교할 대상이 없고, 이번 주에 겹친 기록이 없으면 지난 이야기라 말하지 않는다.
+  assert.equal(findPattern({ meals: make((i) => ['flour', ...(i % 5 === 0 ? ['heartburn'] : [])]), ...span }), null);
+  assert.equal(findPattern({ meals: linked.filter((m) => m.date < span.weekStart), ...span }), null);
+  // 두 번은 우연일 수 있고, 서로 다른 끼니에 남긴 기록은 겹친 것이 아니다.
+  assert.equal(findPattern({ meals: make((i) => ([10, 24].includes(i) ? ['spicy', 'heartburn'] : [])), ...span }), null);
+  assert.equal(findPattern({ meals: make((i) => (i % 7 === 3 ? ['spicy'] : i % 7 === 4 ? ['heartburn'] : [])), ...span }), null);
+
+  const late = [2, 9, 16, 23];
+  const dailyNotes = Object.fromEntries(Array.from({ length: 28 }, (_, i) => [day(i), { mood: late.includes(i - 1) ? 'bad' : 'good' }]));
+  const dinners = make((i) => (late.includes(i) ? ['late'] : []), () => ({ slot: '저녁' }));
+  assert.equal(findPattern({ meals: dinners, dailyNotes, ...span }), '최근 4주 동안 컨디션이 나빴던 4일 모두 전날 야식을 먹었어요');
+});
+
+await check('week change compares similar weeks and keeps symptoms first', () => {
+  const week = (n, tagsFor, extra = {}) => Array.from({ length: n }, (_, i) => meal(`c${i}`, { tags: tagsFor(i), ...extra }));
+  const delivery = (n, k) => week(n, (i) => (i < k ? ['delivery'] : []));
+  const trackedTags = ['delivery'];
+  assert.equal(findChange({ current: delivery(8, 2), previous: delivery(8, 5), trackedTags }), '지난주 이맘때보다 배달/외식을 덜 했네요, 좋은 변화예요 (5번 → 2번)');
+  const veg = (k) => week(8, (i) => (i < k ? ['veg'] : []));
+  assert.match(findChange({ current: veg(5), previous: veg(2), trackedTags: ['veg'] }), /채소를 더 챙겼네요, 좋은 변화예요/);
+  for (const { id } of DEFAULT_TAGS) {
+    const [some, none] = [week(8, (i) => (i < 4 ? [id] : [])), week(8, () => [])];
+    const care = DEFAULT_TAGS.find((t) => t.id === id).group === 'care';
+    for (const [current, previous, more] of [[some, none, true], [none, some, false]]) {
+      const text = findChange({ current, previous, trackedTags: [id] });
+      assert.doesNotMatch(text, /undefined|null/);
+      assert.equal(/네요, 좋은 변화예요 \(/.test(text), more === care, `${id}: ${text}`);
+    }
+  }
+  assert.match(findChange({ current: delivery(8, 5), previous: delivery(8, 2), trackedTags, period: '지난주' }), /^그 전주보다 배달\/외식을 더 했어요, 다음엔 조금 줄여봐요 \(2번 → 5번\)/);
+  assert.equal(findChange({ current: delivery(8, 2), previous: delivery(20, 5), trackedTags }), null);
+  assert.equal(findChange({ current: delivery(8, 2), previous: delivery(8, 5), trackedTags: [] }), null);
+  const sick = week(8, (i) => (i < 2 ? ['heartburn'] : []));
+  assert.equal(findChange({ current: sick, previous: delivery(8, 5), trackedTags }), '지난주 이맘때보다 속쓰림 기록이 늘었어요, 그때 먹은 메뉴를 살펴봐요 (0번 → 2번)');
+  const steady = delivery(8, 5).map((m, i) => ({ ...m, tags: i < 2 ? [...m.tags, 'heartburn'] : m.tags }));
+  assert.equal(findChange({ current: sick, previous: steady, trackedTags }), null);
+});
+
+await check('summary insight falls back to the weekly message', () => {
+  const date = effectiveDateKey(0);
+  const meals = [1, 2].map((i) => meal(`s${i}`, { date, slot: '간식', tags: ['heartburn'] }));
+  assert.match(summaryInsight({ meals, dailyNotes: {}, trackedTags: [] }), /이번 주 속쓰림을 2번 기록했어요/);
+  assert.equal(summaryInsight({ meals: [], dailyNotes: {} }), '이번 주 기록이 없어요');
 });
 
 await check('favorites bring food only, never past symptoms', () => {

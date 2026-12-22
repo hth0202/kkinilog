@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import {
   useAppStore, mealsForWeekOffset, summaryTagCounts, weekDateKeysByOffset, formatWeekLabel,
-  weekTitle, formatHistoryDate, flowInsight, getWeekHighlights, tagById, CONDITION_MOODS,
+  weekTitle, formatHistoryDate, summaryInsight, getWeekHighlights, tagById, CONDITION_MOODS,
 } from '@kkinilog/core';
 import WeekPicker from '../shared/WeekPicker';
 
@@ -41,7 +41,9 @@ export default function FlowTab() {
   const foodMeals = weekMeals.filter((m) => m.slot !== '음료');
   const { tracked: weekCounts, signals } = summaryTagCounts(weekMeals, trackedTags);
   const highlights = getWeekHighlights(weekMeals, signals, 0, title);
-  const insightText = flowInsight(weekMeals, signals, 0, title, trackedTags);
+  const insightText = summaryInsight({
+    meals, dailyNotes: appState?.dailyNotes, trackedTags, weekOffset, dayStartHour,
+  });
 
   const topTags = Object.entries(weekCounts)
     .map(([id, count]) => ({ ...tagById(id), count }))

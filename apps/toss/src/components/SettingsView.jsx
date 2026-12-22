@@ -81,7 +81,7 @@ export default function SettingsView() {
           </Button>
         </div>
         <p className="toss-muted" style={{ margin: '0 0 12px' }}>
-          고른 태그의 횟수를 요약에 보여줘요. 속쓰림, 더부룩함, 배아픔, 졸림은 고르지 않아도 여러 번 기록하면 알려줘요.
+          고른 태그의 횟수를 요약에 보여줘요. 속쓰림, 더부룩함, 배아픔, 졸림은 고르지 않아도 여러 번 기록하면 알려줘요. 자주 함께 나온 기록은 모든 태그에서 찾아요.
         </p>
         {tagEditMode ? (
           CATEGORIES.map((cat) => {

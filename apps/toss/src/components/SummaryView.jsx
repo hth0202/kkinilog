@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Badge, Button, ProgressBar } from '@toss/tds-mobile';
 import {
   useAppStore, mealsForWeekOffset, summaryTagCounts, weekDateKeysByOffset,
-  formatWeekLabel, weekTitle, formatHistoryDate, flowInsight, getWeekHighlights,
+  formatWeekLabel, weekTitle, formatHistoryDate, summaryInsight, getWeekHighlights,
   tagById, CONDITION_MOODS,
 } from '@kkinilog/core';
 
@@ -19,7 +19,9 @@ export default function SummaryView() {
   const foodMeals = weekMeals.filter((m) => m.slot !== '음료');
   const { tracked: weekCounts, signals } = summaryTagCounts(weekMeals, trackedTags);
   const highlights = getWeekHighlights(weekMeals, signals, 0, title);
-  const insightText = flowInsight(weekMeals, signals, 0, title, trackedTags);
+  const insightText = summaryInsight({
+    meals, dailyNotes: appState?.dailyNotes, trackedTags, weekOffset, dayStartHour,
+  });
 
   const topTags = Object.entries(weekCounts)
     .map(([id, count]) => ({ ...tagById(id), count }))
