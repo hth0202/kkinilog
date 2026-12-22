@@ -498,6 +498,41 @@ await check('signInWithApple recovers from credential-already-in-use via OAuthPr
   assert.deepEqual(signedInCred, { providerId: 'apple.com', idToken: 'tok-1' });
 });
 
+await check('insights never contradict what was logged', () => {
+  const day = [meal('a', { tags: ['comfortable'] }), meal('b', { tags: ['stomachache'] })];
+  assert.match(todayInsight(day, { comfortable: 1, stomachache: 1 }), /배아픔/);
+  const week = Array.from({ length: 5 }, (_, i) => meal(`w${i}`, { fullness: '가볍게 먹음' }));
+  assert.doesNotMatch(flowInsight(week, { veg: 5 }, 0, '이번 주', ['veg']), /단백질/);
+});
+
+await check('insight tiers: symptoms first, chosen tags beat the default fullness', () => {
+  const food = (id, tags = [], extra = {}) => meal(id, { tags, ...extra });
+  const count = (meals) => meals.reduce((acc, m) => { m.tags.forEach((t) => { acc[t] = (acc[t] || 0) + 1; }); return acc; }, {});
+  const today = (...meals) => todayInsight(meals, count(meals));
+  const week = (n, tagsAt, extra) => {
+    const meals = Array.from({ length: n }, (_, i) => food(`w${i}`, tagsAt(i), extra));
+    return [meals, count(meals)];
+  };
+
+  assert.match(today(food('d', ['heartburn'], { slot: '음료' })), /속쓰림/);
+  assert.match(today(food('d', [], { slot: '음료' })), /음료를 1번/);
+  assert.match(today(food('a', ['veg', 'protein']), food('b'), food('c')), /채소와 단백질을 모두/);
+  assert.match(today(food('a', ['comfortable'])), /속이 편했던 기록과 포만감/);
+  assert.match(today(food('a', ['alcohol', 'late', 'fried'])), /술을 마신/);
+
+  assert.match(flowInsight(...week(9, (i) => [...(i < 5 ? ['veg'] : []), ...(i < 4 ? ['protein'] : [])])), /채소를 5번, 단백질을 4번/);
+  assert.match(flowInsight(...week(12, (i) => [...(i < 2 ? ['bloat'] : []), ...(i < 11 ? ['delivery'] : [])])), /더부룩함/);
+  assert.match(flowInsight(...week(8, (i) => (i < 5 ? ['flour'] : []))), /밀가루/);
+  for (const id of ['stomachache', 'sleepy', 'bloat', 'heartburn']) {
+    assert.doesNotMatch(flowInsight(...week(5, () => [id])), /줄여봐요/);
+  }
+  assert.match(flowInsight(...week(2, () => ['caffeine'], { slot: '음료' })), /카페인이 있는 음료를 2번/);
+
+  const busy = getWeekHighlights(...week(12, (i) => [i < 4 ? 'heartburn' : 'comfortable', 'veg', 'protein', 'home']), 0);
+  assert.equal(busy.length, 4);
+  assert.ok(busy.some((h) => h.type === 'watch' && /속쓰림/.test(h.text)));
+});
+
 await check('importBackup skips broken items and keeps the valid ones', () => {
   reset({ meals: [] });
   const result = get().importBackup(JSON.stringify({
